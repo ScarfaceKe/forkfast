@@ -1,0 +1,262 @@
+import { Hono } from 'hono'
+import { requireWrite, type AdminEnv } from '../auth/guard'
+import { requireDb } from '../db/client'
+import { jsonOk } from '../http/responses'
+import { ApiError, handleApiError } from '../http/errors'
+import * as repo from '../commercial/repository'
+import type { Env } from '../env'
+
+export function createAdminCommercialRoutes() {
+  const routes = new Hono<AdminEnv>()
+
+  // Maintenance plans CRUD
+  routes.get('/maintenance-plans', async (c) => {
+    const db = requireDb(c.env)
+    const plans = await repo.listMaintenancePlans(db)
+    return jsonOk({ plans })
+  })
+
+  routes.post('/maintenance-plans', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    if (typeof body.name !== 'string' || !body.name.trim()) throw new ApiError(422, 'validation_failed', 'Plan name is required.')
+    if (typeof body.priceMinor !== 'number' || body.priceMinor < 0) throw new ApiError(422, 'validation_failed', 'Price is required.')
+    const plan = await repo.createMaintenancePlan(db, {
+      name: body.name.trim(),
+      description: typeof body.description === 'string' ? body.description : null,
+      priceMinor: body.priceMinor,
+      currency: typeof body.currency === 'string' ? body.currency : 'KES',
+      billingFrequency: typeof body.billingFrequency === 'string' ? body.billingFrequency : 'monthly',
+      inclusions: Array.isArray(body.inclusions) ? body.inclusions as string[] : [],
+      exclusions: Array.isArray(body.exclusions) ? body.exclusions as string[] : [],
+      active: body.active === true,
+      displayOrder: typeof body.displayOrder === 'number' ? body.displayOrder : 0,
+      updatedBy: admin.id,
+    })
+    return jsonOk({ plan })
+  })
+
+  routes.put('/maintenance-plans/:id', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const patch: any = {}
+    if (typeof body.name === 'string') patch.name = body.name
+    if (typeof body.description === 'string' || body.description === null) patch.description = body.description
+    if (typeof body.priceMinor === 'number') patch.priceMinor = body.priceMinor
+    if (typeof body.currency === 'string') patch.currency = body.currency
+    if (typeof body.billingFrequency === 'string') patch.billingFrequency = body.billingFrequency
+    if (Array.isArray(body.inclusions)) patch.inclusions = body.inclusions
+    if (Array.isArray(body.exclusions)) patch.exclusions = body.exclusions
+    if (typeof body.active === 'boolean') patch.active = body.active
+    if (typeof body.displayOrder === 'number') patch.displayOrder = body.displayOrder
+    const plan = await repo.updateMaintenancePlan(db, c.req.param('id'), patch, admin.id)
+    if (!plan) throw new ApiError(404, 'not_found', 'Plan not found.')
+    return jsonOk({ plan })
+  })
+
+  routes.delete('/maintenance-plans/:id', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    await repo.deleteMaintenancePlan(db, c.req.param('id'))
+    return jsonOk({ ok: true })
+  })
+
+  // Service quotations
+  routes.get('/quotations', async (c) => {
+    const db = requireDb(c.env)
+    const customerId = c.req.query('customerId')
+    const quotes = await repo.listServiceQuotations(db, customerId || undefined)
+    return jsonOk({ quotations: quotes })
+  })
+
+  routes.post('/quotations', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    if (typeof body.customerId !== 'string') throw new ApiError(422, 'validation_failed', 'Customer ID is required.')
+    if (typeof body.title !== 'string' || !body.title.trim()) throw new ApiError(422, 'validation_failed', 'Title is required.')
+    if (typeof body.description !== 'string' || !body.description.trim()) throw new ApiError(422, 'validation_failed', 'Description is required.')
+    if (typeof body.priceMinor !== 'number' || body.priceMinor < 0) throw new ApiError(422, 'validation_failed', 'Price is required.')
+    const quote = await repo.createServiceQuotation(db, {
+      customerId: body.customerId,
+      websiteId: typeof body.websiteId === 'string' ? body.websiteId : null,
+      title: body.title.trim(),
+      description: body.description.trim(),
+      scope: typeof body.scope === 'string' ? body.scope : null,
+      priceMinor: body.priceMinor,
+      currency: typeof body.currency === 'string' ? body.currency : 'KES',
+      createdBy: admin.id,
+    })
+    return jsonOk({ quotation: quote })
+  })
+
+  routes.post('/quotations/:id/complete', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const quote = await repo.markQuotationCompleted(db, c.req.param('id'))
+    if (!quote) throw new ApiError(404, 'not_found', 'Quotation not found or not in paid status.')
+    return jsonOk({ quotation: quote })
+  })
+
+  // Maintenance subscriptions (admin view)
+  routes.get('/maintenance-subscriptions', async (c) => {
+    const db = requireDb(c.env)
+    const subs = await repo.listMaintenanceSubscriptions(db)
+    return jsonOk({ subscriptions: subs })
+  })
+
+  // Commercial dashboard summary
+  routes.get('/dashboard', async (c) => {
+    const db = requireDb(c.env)
+    const customers = await db.prepare('SELECT COUNT(*) as c FROM customers').first<{ c: number }>()
+    const websites = await db.prepare('SELECT package_type, COUNT(*) as c FROM customer_websites GROUP BY package_type').all<{ package_type: string; c: number }>()
+    const purchases = await db.prepare("SELECT status, package_type, COUNT(*) as c, SUM(amount_minor) as total FROM website_purchases GROUP BY status, package_type").all<any>()
+    const subs = await db.prepare("SELECT status, COUNT(*) as c FROM website_subscriptions GROUP BY status").all<any>()
+    const maintSubs = await db.prepare("SELECT status, COUNT(*) as c FROM maintenance_subscriptions GROUP BY status").all<any>()
+    const quotes = await db.prepare("SELECT status, COUNT(*) as c FROM service_quotations GROUP BY status").all<any>()
+
+    const pkgCounts: Record<string, number> = {}
+    for (const w of websites.results ?? []) pkgCounts[w.package_type] = w.c
+
+    const purchaseSummary: any[] = purchases.results ?? []
+    const monthlyRevenue = purchaseSummary.filter((p: any) => p.package_type === 'monthly' && p.status === 'paid').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const lifetimeRevenue = purchaseSummary.filter((p: any) => p.package_type === 'lifetime' && p.status === 'paid').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+
+    return jsonOk({
+      customers: customers?.c ?? 0,
+      packageCounts: pkgCounts,
+      purchases: purchaseSummary,
+      subscriptions: subs.results ?? [],
+      maintenanceSubscriptions: maintSubs.results ?? [],
+      quotations: quotes.results ?? [],
+      revenue: { monthly: monthlyRevenue, lifetime: lifetimeRevenue, total: monthlyRevenue + lifetimeRevenue },
+    })
+  })
+
+  routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown commercial endpoint.') })
+  routes.onError((error) => handleApiError(error))
+  return routes
+}
+
+export function createPublicCommercialRoutes() {
+  const routes = new Hono<{ Bindings: Env }>()
+
+  // Active maintenance plans (public)
+  routes.get('/maintenance-plans', async (c) => {
+    const db = requireDb(c.env)
+    const plans = await repo.listMaintenancePlans(db, true)
+    return jsonOk({ plans })
+  })
+
+  // Customer maintenance subscriptions
+  routes.get('/maintenance-subscriptions', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    const subs = await repo.listMaintenanceSubscriptions(db, customer.id)
+    return jsonOk({ subscriptions: subs })
+  })
+
+  routes.post('/maintenance-subscriptions', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const planId = typeof body.planId === 'string' ? body.planId : ''
+    const websiteId = typeof body.websiteId === 'string' ? body.websiteId : ''
+    if (!planId || !websiteId) throw new ApiError(422, 'validation_failed', 'Plan ID and website ID are required.')
+
+    // Verify website belongs to customer
+    const website = await db.prepare('SELECT id FROM customer_websites WHERE id = ? AND customer_id = ?').bind(websiteId, customer.id).first<any>()
+    if (!website) throw new ApiError(403, 'forbidden', 'Access denied.')
+
+    const plan = await repo.getMaintenancePlan(db, planId)
+    if (!plan || !plan.active) throw new ApiError(404, 'not_found', 'Maintenance plan not found or not active.')
+
+    const sub = await repo.createMaintenanceSubscription(db, {
+      customerId: customer.id,
+      websiteId,
+      planId,
+      priceMinor: plan.priceMinor,
+      currency: plan.currency,
+      billingFrequency: plan.billingFrequency,
+    })
+    return jsonOk({ subscription: sub })
+  })
+
+  routes.post('/maintenance-subscriptions/:id/accept', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const sub = await repo.getMaintenanceSubscription(db, c.req.param('id'))
+    if (!sub || sub.customerId !== customer.id) throw new ApiError(404, 'not_found', 'Subscription not found.')
+    const accepted = await repo.acceptMaintenanceSubscription(db, sub.id)
+    return jsonOk({ subscription: accepted })
+  })
+
+  routes.post('/maintenance-subscriptions/:id/cancel', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const sub = await repo.getMaintenanceSubscription(db, c.req.param('id'))
+    if (!sub || sub.customerId !== customer.id) throw new ApiError(404, 'not_found', 'Subscription not found.')
+    const cancelled = await repo.cancelMaintenanceSubscription(db, sub.id)
+    return jsonOk({ subscription: cancelled })
+  })
+
+  // Customer service quotations
+  routes.get('/quotations', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    const quotes = await repo.listServiceQuotations(db, customer.id)
+    return jsonOk({ quotations: quotes })
+  })
+
+  routes.post('/quotations/:id/accept', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const quote = await repo.getServiceQuotation(db, c.req.param('id'))
+    if (!quote || quote.customerId !== customer.id) throw new ApiError(404, 'not_found', 'Quotation not found.')
+    const accepted = await repo.acceptServiceQuotation(db, quote.id)
+    return jsonOk({ quotation: accepted })
+  })
+
+  routes.post('/quotations/:id/reject', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await (await import('../customers/repository')).getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const quote = await repo.getServiceQuotation(db, c.req.param('id'))
+    if (!quote || quote.customerId !== customer.id) throw new ApiError(404, 'not_found', 'Quotation not found.')
+    const rejected = await repo.rejectServiceQuotation(db, quote.id)
+    return jsonOk({ quotation: rejected })
+  })
+
+  routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown endpoint.') })
+  routes.onError((error) => handleApiError(error))
+  return routes
+}

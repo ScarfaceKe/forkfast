@@ -1453,4 +1453,121 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  {
+    version: 14,
+    name: 'commercial_pricing_and_activation',
+    statements: [
+      // --- Add package type and price snapshot to website_purchases ----------
+      `ALTER TABLE website_purchases ADD COLUMN package_type TEXT NOT NULL DEFAULT 'monthly' CHECK (package_type IN ('monthly', 'lifetime'))`,
+      `ALTER TABLE website_purchases ADD COLUMN price_snapshot TEXT`,
+      `ALTER TABLE website_purchases ADD COLUMN subscription_type TEXT NOT NULL DEFAULT 'monthly' CHECK (subscription_type IN ('monthly', 'lifetime', 'none'))`,
+      `ALTER TABLE website_purchases ADD COLUMN price_version INTEGER NOT NULL DEFAULT 1`,
+
+      // --- Add package type to customer_websites ----------------------------
+      `ALTER TABLE customer_websites ADD COLUMN package_type TEXT NOT NULL DEFAULT 'monthly' CHECK (package_type IN ('monthly', 'lifetime'))`,
+      `ALTER TABLE customer_websites ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active' CHECK (subscription_status IN ('active', 'cancelled', 'expired', 'lifetime'))`,
+
+      // --- Website subscriptions (monthly recurring) ------------------------
+      `CREATE TABLE IF NOT EXISTS website_subscriptions (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        purchase_id TEXT REFERENCES website_purchases (id) ON DELETE SET NULL,
+        package_type TEXT NOT NULL DEFAULT 'monthly' CHECK (package_type IN ('monthly')),
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cancelled', 'past_due', 'expired')),
+        billing_frequency TEXT NOT NULL DEFAULT 'monthly',
+        next_billing_date TEXT,
+        last_payment_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS website_subs_customer ON website_subscriptions (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS website_subs_website ON website_subscriptions (website_id)`,
+
+      // --- Maintenance plans (admin-configurable) ---------------------------
+      `CREATE TABLE IF NOT EXISTS maintenance_plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        price_minor INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        billing_frequency TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_frequency IN ('monthly', 'quarterly', 'yearly', 'one_time')),
+        inclusions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inclusions)),
+        exclusions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(exclusions)),
+        active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
+        display_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        updated_by TEXT
+      )`,
+
+      // --- Maintenance subscriptions (customer plans) ----------------------
+      `CREATE TABLE IF NOT EXISTS maintenance_subscriptions (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        plan_id TEXT NOT NULL REFERENCES maintenance_plans (id),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'cancelled', 'expired')),
+        accepted_at TEXT,
+        started_at TEXT,
+        cancelled_at TEXT,
+        price_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        billing_frequency TEXT NOT NULL,
+        next_billing_date TEXT,
+        last_payment_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS maint_subs_customer ON maintenance_subscriptions (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS maint_subs_website ON maintenance_subscriptions (website_id)`,
+
+      // --- Service quotations (one-time paid work) -------------------------
+      `CREATE TABLE IF NOT EXISTS service_quotations (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        scope TEXT,
+        price_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'quoted' CHECK (status IN ('quoted', 'accepted', 'rejected', 'paid', 'completed', 'cancelled')),
+        accepted_at TEXT,
+        paid_at TEXT,
+        completed_at TEXT,
+        created_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS service_quotes_customer ON service_quotations (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS service_quotes_website ON service_quotations (website_id, created_at DESC)`,
+
+      // --- Pricing version tracking ----------------------------------------
+      `ALTER TABLE website_pricing ADD COLUMN version INTEGER NOT NULL DEFAULT 1`,
+      `ALTER TABLE website_pricing ADD COLUMN effective_date TEXT`,
+      `ALTER TABLE website_pricing ADD COLUMN package_descriptions TEXT DEFAULT '{}' CHECK (json_valid(package_descriptions))`,
+      `ALTER TABLE website_pricing ADD COLUMN inclusions TEXT DEFAULT '{}' CHECK (json_valid(inclusions))`,
+      `ALTER TABLE website_pricing ADD COLUMN exclusions TEXT DEFAULT '{}' CHECK (json_valid(exclusions))`,
+      `ALTER TABLE website_pricing ADD COLUMN hosting_disclosure TEXT`,
+      `ALTER TABLE website_pricing ADD COLUMN domain_disclosure TEXT`,
+      `ALTER TABLE website_pricing ADD COLUMN third_party_disclosure TEXT`,
+      `ALTER TABLE website_pricing ADD COLUMN lifetime_price_minor INTEGER NOT NULL DEFAULT 3000000`,
+      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 300000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
+
+      // --- Price change audit ----------------------------------------------
+      `CREATE TABLE IF NOT EXISTS pricing_audit (
+        id TEXT PRIMARY KEY,
+        field_name TEXT NOT NULL,
+        old_value TEXT,
+        new_value TEXT,
+        changed_by TEXT,
+        changed_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS pricing_audit_field ON pricing_audit (field_name, changed_at DESC)`,
+    ],
+  },
+
 ]

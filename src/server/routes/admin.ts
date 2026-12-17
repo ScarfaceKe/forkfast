@@ -22,6 +22,7 @@ import { createDemoRoutes } from './demo'
 import { createPurchaseRoutes } from './purchase'
 import { createCustomerRoutes } from './customers'
 import { createAdminMegaPayRoutes } from './megapay'
+import { createAdminCommercialRoutes } from './commercial'
 import { createLeadRoutes } from './leads'
 import { createResearchRoutes } from './research'
 import { createIntelligenceRoutes } from './intelligence'
@@ -314,6 +315,7 @@ routes.route('/demo', createDemoRoutes())
 routes.route('/purchase', createPurchaseRoutes())
 routes.route('/customers', createCustomerRoutes())
 routes.route('/megapay', createAdminMegaPayRoutes())
+routes.route('/commercial', createAdminCommercialRoutes())
 
 routes.all('*', () => {
   throw new ApiError(404, 'not_found', 'Unknown admin endpoint.')

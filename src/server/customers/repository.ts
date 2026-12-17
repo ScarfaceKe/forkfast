@@ -69,6 +69,8 @@ export interface CustomerWebsiteRow {
   projectRef: string
   businessName: string
   packageName: string
+  packageType: string
+  subscriptionStatus: string
   themeKey: string
   status: string
   baseUrl: string | null
@@ -94,6 +96,8 @@ function mapWebsite(row: any): CustomerWebsiteRow {
     projectRef: row.project_ref,
     businessName: row.business_name,
     packageName: row.package_name,
+    packageType: row.package_type ?? 'monthly',
+    subscriptionStatus: row.subscription_status ?? 'active',
     themeKey: row.theme_key,
     status: row.status,
     baseUrl: row.base_url,
@@ -127,6 +131,7 @@ export async function createWebsite(db: D1Database, input: {
   previewId: string | null
   businessName: string
   packageName: string
+  packageType?: string
   themeKey: string
   currency?: string
   timezone?: string
@@ -140,9 +145,11 @@ export async function createWebsite(db: D1Database, input: {
   const now = nowIso()
   const projectRef = `FF-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
   const subdomain = projectRef.toLowerCase().replace(/[^a-z0-9]/g, '-')
-  await run(db, `INSERT INTO customer_websites (id, customer_id, lead_id, purchase_id, preview_id, project_ref, business_name, package_name, theme_key, status, subdomain, currency, timezone, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'payment_pending', ?, ?, ?, ?, ?)`,
-    id, input.customerId, input.leadId, input.purchaseId, input.previewId, projectRef, input.businessName, input.packageName, input.themeKey, subdomain, input.currency ?? 'KES', input.timezone ?? 'Africa/Nairobi', now, now)
+  const packageType = input.packageType ?? 'monthly'
+  const subscriptionStatus = packageType === 'lifetime' ? 'lifetime' : 'active'
+  await run(db, `INSERT INTO customer_websites (id, customer_id, lead_id, purchase_id, preview_id, project_ref, business_name, package_name, package_type, subscription_status, theme_key, status, subdomain, currency, timezone, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'payment_pending', ?, ?, ?, ?, ?)`,
+    id, input.customerId, input.leadId, input.purchaseId, input.previewId, projectRef, input.businessName, input.packageName, packageType, subscriptionStatus, input.themeKey, subdomain, input.currency ?? 'KES', input.timezone ?? 'Africa/Nairobi', now, now)
   const row = await first<any>(db, 'SELECT * FROM customer_websites WHERE id = ?', id)
   return mapWebsite(row)
 }

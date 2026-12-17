@@ -61,6 +61,7 @@ export async function createCustomerFromPurchase(db: D1Database, purchaseId: str
     previewId: purchase.previewId,
     businessName: purchase.businessName,
     packageName: purchase.packageName,
+    packageType: (purchase as any).packageType ?? 'monthly',
     themeKey: purchase.themeKey,
     currency: purchase.currency,
   })

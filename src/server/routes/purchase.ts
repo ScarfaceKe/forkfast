@@ -23,6 +23,7 @@ export function createPurchaseRoutes() {
     const patch: Record<string, unknown> = {}
     if (typeof body.currency === 'string') patch.currency = body.currency
     if (typeof body.standardPriceMinor === 'number') patch.standardPriceMinor = body.standardPriceMinor
+    if (typeof body.lifetimePriceMinor === 'number') patch.lifetimePriceMinor = body.lifetimePriceMinor
     if (typeof body.setupFeeMinor === 'number') patch.setupFeeMinor = body.setupFeeMinor
     if (typeof body.maintenanceMonthlyMinor === 'number') patch.maintenanceMonthlyMinor = body.maintenanceMonthlyMinor
     if (typeof body.depositMinor === 'number') patch.depositMinor = body.depositMinor
@@ -90,6 +91,7 @@ export function createPublicPurchaseRoutes() {
       customerPhone: String(body.customerPhone ?? ''),
       customerEmail: body.customerEmail ? String(body.customerEmail) : null,
       themeKey: String(body.themeKey ?? ''),
+      packageType: body.packageType ? String(body.packageType) : 'monthly',
     }, c.req.header('cf-connecting-ip') ?? null, c.req.header('user-agent') ?? null)
     return jsonOk(result)
   })

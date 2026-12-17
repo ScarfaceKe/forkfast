@@ -45,6 +45,7 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
   customerPhone: string
   customerEmail?: string | null
   themeKey: string
+  packageType?: string
 }, ip?: string | null, userAgent?: string | null): Promise<{ purchaseId: string; checkoutRequestId: string | null; status: string }> {
   const preview = await getPreview(db, previewId)
   if (!preview) throw new ApiError(404, 'not_found', 'That preview does not exist.')
@@ -52,7 +53,7 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
     throw new ApiError(409, 'not_ready', 'This preview is not ready for purchase.')
   }
   const pricing = await repo.getPricing(db)
-  if (!pricing.active || pricing.standardPriceMinor <= 0) {
+  if (!pricing.active) {
     throw new ApiError(409, 'pricing_not_configured', 'Pricing is not configured yet.')
   }
   const customerName = (input.customerName ?? '').trim()
@@ -60,13 +61,38 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
   if (!customerName) throw new ApiError(422, 'validation_failed', 'Customer name is required.')
   if (!/^2547\d{8}$/.test(customerPhone)) throw new ApiError(422, 'validation_failed', 'Enter a valid Kenyan mobile number.')
   const theme = themeByKey(input.themeKey)
-  const total = pricing.standardPriceMinor + pricing.setupFeeMinor
+
+  const packageType = input.packageType === 'lifetime' ? 'lifetime' : 'monthly'
+
+  // Determine prices based on package type
+  let amountMinor: number
+  let setupFeeMinor: number
+  if (packageType === 'lifetime') {
+    // Lifetime: KSh 30,000 one-time, no setup fee, no subscription
+    amountMinor = pricing.lifetimePriceMinor ?? 3000000
+    setupFeeMinor = 0
+  } else {
+    // Monthly: KSh 8,000 initial (5,000 subscription + 3,000 setup)
+    amountMinor = pricing.standardPriceMinor + pricing.setupFeeMinor
+    setupFeeMinor = pricing.setupFeeMinor
+  }
 
   // Prevent duplicate pending checkout for same preview/phone
   const existing = await db.prepare("SELECT id FROM website_purchases WHERE preview_id = ? AND customer_phone = ? AND status = 'pending_payment' ORDER BY created_at DESC LIMIT 1").bind(previewId, customerPhone).first<{ id: string }>()
   if (existing) {
     throw new ApiError(409, 'duplicate_checkout', 'A checkout is already in progress for this number.')
   }
+
+  // Create price snapshot
+  const priceSnapshot = JSON.stringify({
+    packageType,
+    amountMinor,
+    setupFeeMinor,
+    maintenanceMonthlyMinor: pricing.maintenanceMonthlyMinor,
+    currency: pricing.currency,
+    version: pricing.version,
+    capturedAt: new Date().toISOString(),
+  })
 
   const purchase = await repo.createPurchase(db, {
     previewId,
@@ -76,10 +102,13 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
     customerName,
     customerPhone,
     customerEmail: input.customerEmail ?? null,
-    amountMinor: total,
-    setupFeeMinor: pricing.setupFeeMinor,
+    amountMinor,
+    setupFeeMinor,
     maintenanceMonthlyMinor: pricing.maintenanceMonthlyMinor,
     currency: pricing.currency,
+    packageType,
+    priceSnapshot,
+    priceVersion: pricing.version,
   })
 
   await repo.recordEvent(db, previewId, 'checkout_started', theme.key, { purchaseId: purchase.id }, ip ?? null, userAgent ?? null)
@@ -104,7 +133,7 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
     Password: password,
     Timestamp: timestamp,
     TransactionType: 'CustomerPayBillOnline',
-    Amount: Math.round(total / 100),
+    Amount: Math.round(amountMinor / 100),
     PartyA: customerPhone,
     PartyB: env.MPESA_SHORTCODE,
     PhoneNumber: customerPhone,
@@ -150,6 +179,18 @@ export async function handleCallback(db: D1Database, body: any): Promise<void> {
     try {
       const { createCustomerFromPurchase } = await import('../customers/service')
       await createCustomerFromPurchase(db, purchase.id)
+      // Create subscription record for monthly packages
+      if (purchase.packageType === 'monthly') {
+        const website = await db.prepare('SELECT id, customer_id FROM customer_websites WHERE purchase_id = ? LIMIT 1').bind(purchase.id).first<{ id: string; customer_id: string }>()
+        if (website) {
+          const customer = { id: website.customer_id }
+          const now = nowIso()
+          const nextBilling = new Date()
+          nextBilling.setMonth(nextBilling.getMonth() + 1)
+          await db.prepare(`INSERT OR IGNORE INTO website_subscriptions (id, customer_id, website_id, purchase_id, package_type, amount_minor, currency, status, billing_frequency, next_billing_date, last_payment_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'monthly', ?, ?, 'active', 'monthly', ?, ?, ?, ?)`)
+            .bind(crypto.randomUUID(), customer.id, website.id, purchase.id, purchase.amountMinor - purchase.setupFeeMinor, purchase.currency, nextBilling.toISOString(), now, now, now).run()
+        }
+      }
     } catch (err) {
       console.error('Customer creation failed:', err)
     }
@@ -172,6 +213,17 @@ export async function simulatePayment(db: D1Database, purchaseId: string): Promi
   try {
     const { createCustomerFromPurchase } = await import('../customers/service')
     await createCustomerFromPurchase(db, purchase.id)
+    // Create subscription record for monthly packages
+    if (purchase.packageType === 'monthly') {
+      const website = await db.prepare('SELECT id, customer_id FROM customer_websites WHERE purchase_id = ? LIMIT 1').bind(purchase.id).first<{ id: string; customer_id: string }>()
+      if (website) {
+        const now = nowIso()
+        const nextBilling = new Date()
+        nextBilling.setMonth(nextBilling.getMonth() + 1)
+        await db.prepare(`INSERT OR IGNORE INTO website_subscriptions (id, customer_id, website_id, purchase_id, package_type, amount_minor, currency, status, billing_frequency, next_billing_date, last_payment_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'monthly', ?, ?, 'active', 'monthly', ?, ?, ?, ?)`)
+          .bind(crypto.randomUUID(), website.customer_id, website.id, purchase.id, purchase.amountMinor - purchase.setupFeeMinor, purchase.currency, nextBilling.toISOString(), now, now, now).run()
+      }
+    }
   } catch (err) {
     console.error('Customer creation failed:', err)
   }

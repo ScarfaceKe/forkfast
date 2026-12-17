@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { requireWrite, type AdminEnv } from '../auth/guard'
-import { requireDb } from '../db/client'
+import { requireDb, nowIso } from '../db/client'
 import { jsonOk } from '../http/responses'
 import { ApiError, handleApiError } from '../http/errors'
 import * as customerRepo from '../customers/repository'
@@ -29,6 +29,72 @@ export function createCustomerRoutes() {
       email: r.email, phone: r.phone, name: r.name, status: r.status,
       createdAt: r.created_at, updatedAt: r.updated_at,
     })) })
+  })
+
+  // Payment configuration status
+  routes.get('/payment-config', async (c) => {
+    const env = c.env
+    const isTestMode = env.MPESA_TEST_MODE === 'true' || env.MPESA_TEST_MODE === '1'
+    const hasConsumerKey = !!env.MPESA_CONSUMER_KEY
+    const hasConsumerSecret = !!env.MPESA_CONSUMER_SECRET
+    const hasShortcode = !!env.MPESA_SHORTCODE
+    const hasPasskey = !!env.MPESA_PASSKEY
+    const hasCallbackUrl = !!env.MPESA_CALLBACK_URL
+    const mpesaEnv = env.MPESA_ENV || 'sandbox'
+
+    const missing: string[] = []
+    if (!hasConsumerKey) missing.push('MPESA_CONSUMER_KEY')
+    if (!hasConsumerSecret) missing.push('MPESA_CONSUMER_SECRET')
+    if (!hasShortcode) missing.push('MPESA_SHORTCODE')
+    if (!hasPasskey) missing.push('MPESA_PASSKEY')
+    if (!hasCallbackUrl) missing.push('MPESA_CALLBACK_URL')
+
+    return jsonOk({
+      mode: isTestMode ? 'test' : 'live',
+      testMode: isTestMode,
+      environment: mpesaEnv,
+      configured: hasConsumerKey && hasConsumerSecret && hasShortcode && hasPasskey,
+      missingConfig: missing,
+      callbackUrl: hasCallbackUrl ? env.MPESA_CALLBACK_URL : null,
+      callbackConfigured: hasCallbackUrl,
+      productionReady: !isTestMode && missing.length === 0,
+      note: isTestMode
+        ? 'Test mode is enabled. Payments are simulated. Disable MPESA_TEST_MODE and provide production credentials to activate live payments.'
+        : missing.length > 0
+        ? 'Live mode requested but configuration is incomplete.'
+        : 'Live mode configured. Ready for production payments.',
+    })
+  })
+
+  // Pricing configuration
+  routes.get('/pricing-config', async (c) => {
+    const db = requireDb(c.env)
+    const rows = await db.prepare('SELECT * FROM pricing_config ORDER BY key').all<any>()
+    const config: Record<string, { value: string; label: string | null; isTest: boolean }> = {}
+    for (const row of rows.results || []) {
+      config[row.key] = { value: row.value, label: row.label, isTest: row.is_test === 1 }
+    }
+    return jsonOk({ pricing: config, isTestPricing: Object.values(config).some(c => c.isTest) })
+  })
+
+  routes.put('/pricing-config/:key', async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin' as any)
+    const key = c.req.param('key')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body || typeof body.value !== 'string') throw new ApiError(400, 'bad_request', 'Value is required.')
+
+    const isTest = body.isTest === true ? 1 : body.isTest === false ? 0 : 1
+    await db.prepare(
+      `INSERT INTO pricing_config (id, key, value, label, is_test, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = ?, is_test = ?, updated_at = ?, updated_by = ?`
+    ).bind(
+      `pricing_${key}`, key, body.value, body.label || null, isTest, nowIso(), admin?.id || null,
+      body.value, isTest, nowIso(), admin?.id || null,
+    ).run()
+
+    return jsonOk({ ok: true })
   })
 
   // Get customer detail
@@ -161,7 +227,73 @@ export function createCustomerRoutes() {
 export function createPublicCustomerRoutes() {
   const routes = new Hono<{ Bindings: Env }>()
 
-  // Customer login
+  // Request OTP for customer login (by email or phone)
+  routes.post('/request-otp', async (c) => {
+    const db = requireDb(c.env)
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const email = typeof body.email === 'string' ? body.email.trim() : ''
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : ''
+    if (!email && !phone) throw new ApiError(422, 'validation_failed', 'Email or phone is required.')
+
+    let customer: any = null
+    if (email) {
+      customer = await db.prepare('SELECT * FROM customers WHERE lower(email) = lower(?) LIMIT 1').bind(email).first()
+    } else if (phone) {
+      customer = await db.prepare('SELECT * FROM customers WHERE phone = ? LIMIT 1').bind(phone).first()
+    }
+    if (!customer) throw new ApiError(404, 'not_found', 'No customer account found.')
+
+    // Generate 6-digit OTP
+    const otp = String(Math.floor(100000 + Math.random() * 900000))
+    const encoder = new TextEncoder()
+    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
+    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+
+    const id = crypto.randomUUID()
+    const now = new Date().toISOString()
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    await db.prepare(
+      `INSERT INTO customer_otp_codes (id, customer_id, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`
+    ).bind(id, customer.id, hashHex, expiresAt, now).run()
+
+    // In test mode (no email provider), return OTP directly
+    const isTestMode = c.env.APP_ENV !== 'production' || !c.env.EMAIL_API_KEY
+    return jsonOk({
+      message: 'OTP sent to your email.',
+      ...(isTestMode ? { otp } : {}),
+      customerId: customer.id,
+    })
+  })
+
+  // Verify OTP and create session
+  routes.post('/verify-otp', async (c) => {
+    const db = requireDb(c.env)
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const customerId = typeof body.customerId === 'string' ? body.customerId : ''
+    const otp = typeof body.otp === 'string' ? body.otp.trim() : ''
+    if (!customerId || !otp) throw new ApiError(422, 'validation_failed', 'Customer ID and OTP are required.')
+
+    const encoder = new TextEncoder()
+    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
+    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+
+    const otpRow = await db.prepare(
+      `SELECT * FROM customer_otp_codes WHERE customer_id = ? AND code_hash = ? AND used_at IS NULL AND expires_at > ?`
+    ).bind(customerId, hashHex, new Date().toISOString()).first<any>()
+    if (!otpRow) throw new ApiError(401, 'invalid_otp', 'Invalid or expired OTP code.')
+
+    await db.prepare(`UPDATE customer_otp_codes SET used_at = ? WHERE id = ?`).bind(new Date().toISOString(), otpRow.id).run()
+
+    const customer = await customerRepo.getCustomer(db, customerId)
+    if (!customer) throw new ApiError(404, 'not_found', 'Customer not found.')
+
+    const token = await customerRepo.createCustomerSession(db, customer.id)
+    return jsonOk({ token, customer: { id: customer.id, name: customer.name, email: customer.email } })
+  })
+
+  // Legacy login (backward compatible - now requires OTP)
   routes.post('/login', async (c) => {
     const db = requireDb(c.env)
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
@@ -178,10 +310,166 @@ export function createPublicCustomerRoutes() {
     }
     if (!customer) throw new ApiError(404, 'not_found', 'No customer account found.')
 
-    // For simplicity, create a session without password (test mode)
-    // In production, this would verify a password or OTP
-    const token = await customerRepo.createCustomerSession(db, customer.id)
-    return jsonOk({ token, customer: { id: customer.id, name: customer.name, email: customer.email } })
+    // Generate OTP
+    const otp = String(Math.floor(100000 + Math.random() * 900000))
+    const encoder = new TextEncoder()
+    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
+    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+
+    const id = crypto.randomUUID()
+    const now = new Date().toISOString()
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    await db.prepare(
+      `INSERT INTO customer_otp_codes (id, customer_id, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`
+    ).bind(id, customer.id, hashHex, expiresAt, now).run()
+
+    const isTestMode = c.env.APP_ENV !== 'production' || !c.env.EMAIL_API_KEY
+    return jsonOk({
+      message: 'OTP sent. Use verify-otp to complete login.',
+      ...(isTestMode ? { otp } : {}),
+      customerId: customer.id,
+    })
+  })
+
+  // Upload customer asset (logo, product photo, etc.)
+  routes.post('/websites/:id/assets', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const websiteId = c.req.param('id')
+    const website = await customerRepo.getWebsite(db, websiteId)
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+
+    if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'File storage is not configured. Enable R2 in the Cloudflare dashboard to upload files.')
+
+    const formData = await c.req.formData()
+    const file = formData.get('file') as File | null
+    const category = (formData.get('category') as string) || 'other'
+    if (!file) throw new ApiError(422, 'no_file', 'No file provided.')
+
+    const { sniffFile, safeFilename } = await import('../leads/attachments')
+    const MAX_BYTES = 5 * 1024 * 1024 // 5 MB for customer assets
+    if (file.size === 0) throw new ApiError(422, 'empty_file', 'That file is empty.')
+    if (file.size > MAX_BYTES) throw new ApiError(413, 'file_too_large', 'Files must be 5 MB or smaller.')
+
+    const buffer = await file.arrayBuffer()
+    const sniffed = sniffFile(new Uint8Array(buffer.slice(0, 16)))
+    if (!sniffed || !sniffed.contentType.startsWith('image/')) {
+      throw new ApiError(415, 'unsupported_file', 'Only JPG, PNG and WebP images are accepted.')
+    }
+
+    const id = crypto.randomUUID()
+    const storageKey = `customers/${customer.id}/websites/${websiteId}/${id}${sniffed.extension}`
+    const now = new Date().toISOString()
+
+    await c.env.FILES.put(storageKey, buffer, {
+      httpMetadata: { contentType: sniffed.contentType },
+      customMetadata: { customerId: customer.id, websiteId },
+    })
+
+    try {
+      await db.prepare(
+        `INSERT INTO customer_website_assets (id, website_id, customer_id, category, original_filename, content_type, size_bytes, storage_key, sha256, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        id, websiteId, customer.id, category,
+        safeFilename(file.name), sniffed.contentType, buffer.byteLength,
+        storageKey, await (async () => {
+          const digest = await crypto.subtle.digest('SHA-256', buffer)
+          return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+        })(),
+        now,
+      ).run()
+    } catch (error) {
+      await c.env.FILES.delete(storageKey).catch(() => undefined)
+      throw error
+    }
+
+    // Update onboarding logoUrl if category is logo
+    if (category === 'logo') {
+      await db.prepare(
+        `UPDATE onboarding_submissions SET logo_url = ?, updated_at = ? WHERE website_id = ?`
+      ).bind(`/api/public/customers/websites/${websiteId}/assets/${id}`, now, websiteId).run()
+    }
+
+    return jsonOk({
+      id,
+      category,
+      filename: safeFilename(file.name),
+      contentType: sniffed.contentType,
+      sizeBytes: buffer.byteLength,
+      url: `/api/public/customers/websites/${websiteId}/assets/${id}`,
+    })
+  })
+
+  // Serve customer asset
+  routes.get('/websites/:id/assets/:assetId', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const websiteId = c.req.param('id')
+    const assetId = c.req.param('assetId')
+    const website = await customerRepo.getWebsite(db, websiteId)
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+
+    if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'File storage is not configured.')
+
+    const asset = await db.prepare(
+      'SELECT * FROM customer_website_assets WHERE id = ? AND website_id = ?'
+    ).bind(assetId, websiteId).first<any>()
+    if (!asset) throw new ApiError(404, 'not_found', 'Asset not found.')
+
+    const object = await c.env.FILES.get(asset.storage_key)
+    if (!object) throw new ApiError(404, 'not_found', 'The stored file is missing.')
+
+    const headers = new Headers({
+      'Content-Type': asset.content_type,
+      'Content-Length': String(asset.size_bytes),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    return new Response(object.body, { status: 200, headers })
+  })
+
+  // Send test notification
+  routes.post('/websites/:id/notify', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+
+    const websiteId = c.req.param('id')
+    const website = await customerRepo.getWebsite(db, websiteId)
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    const type = typeof body?.type === 'string' ? body.type : 'general'
+    const subject = typeof body?.subject === 'string' ? body.subject : 'Forkfast Notification'
+    const message = typeof body?.body === 'string' ? body.body : 'This is a test notification from Forkfast.'
+
+    const { sendCustomerNotification } = await import('../customers/service')
+    const result = await sendCustomerNotification(c.env, db, websiteId, type, subject, message)
+    return jsonOk(result)
+  })
+
+  // Customer logout
+  routes.post('/logout', async (c) => {
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (token) {
+      const db = requireDb(c.env)
+      const encoder = new TextEncoder()
+      const hash = await crypto.subtle.digest('SHA-256', encoder.encode(token))
+      const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+      await db.prepare('DELETE FROM customer_sessions WHERE token_hash = ?').bind(hashHex).run()
+    }
+    return jsonOk({ ok: true })
   })
 
   // Get customer's websites (requires session token)

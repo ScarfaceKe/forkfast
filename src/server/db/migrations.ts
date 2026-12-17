@@ -1321,4 +1321,57 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  {
+    version: 12,
+    name: 'customer_auth_and_assets',
+    statements: [
+      // --- Customer OTP codes for email-based authentication ----------------
+      `CREATE TABLE IF NOT EXISTS customer_otp_codes (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL,
+        ip_address TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS customer_otp_customer ON customer_otp_codes (customer_id, created_at DESC)`,
+
+      // --- Customer password hashes (optional, for password-based auth) ------
+      `ALTER TABLE customers ADD COLUMN password_hash TEXT`,
+
+      // --- Customer website assets (logos, photos) --------------------------
+      `CREATE TABLE IF NOT EXISTS customer_website_assets (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        category TEXT NOT NULL CHECK (category IN ('logo', 'product_photo', 'menu_image', 'other')),
+        original_filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        storage_key TEXT NOT NULL UNIQUE,
+        sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS customer_assets_website ON customer_website_assets (website_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS customer_assets_customer ON customer_website_assets (customer_id)`,
+
+      // --- Pricing configuration -------------------------------------------
+      `CREATE TABLE IF NOT EXISTS pricing_config (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE,
+        value TEXT NOT NULL,
+        label TEXT,
+        is_test INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        updated_by TEXT
+      )`,
+
+      // --- Seed default test pricing ----------------------------------------
+      `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_standard', 'standard_price', '500000', 'Standard Website Package (KES minor units)', 1, datetime('now'))`,
+      `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_setup', 'setup_fee', '100000', 'One-time Setup Fee (KES minor units)', 1, datetime('now'))`,
+      `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_maintenance', 'maintenance_monthly', '50000', 'Monthly Maintenance (KES minor units)', 1, datetime('now'))`,
+    ],
+  },
+
 ]

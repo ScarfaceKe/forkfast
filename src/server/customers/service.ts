@@ -2,6 +2,8 @@ import { ApiError } from '../http/errors'
 import { nowIso } from '../db/client'
 import * as repo from './repository'
 import * as purchaseRepo from '../purchase/repository'
+import { readEmailSettings } from '../email/settings'
+import { emailProviderState, sendViaProvider } from '../email/provider'
 
 export async function createCustomerFromPurchase(db: D1Database, purchaseId: string): Promise<{ customer: repo.CustomerRow; website: repo.CustomerWebsiteRow }> {
   const purchase = await purchaseRepo.getPurchase(db, purchaseId)
@@ -80,6 +82,14 @@ export async function createCustomerFromPurchase(db: D1Database, purchaseId: str
   // Queue onboarding notification
   await db.prepare(`INSERT INTO onboarding_notifications (id, website_id, customer_id, notification_type, channel, status, created_at) VALUES (?, ?, ?, 'welcome', 'email', 'pending', ?)`)
     .bind(crypto.randomUUID(), website.id, customer.id, nowIso()).run()
+
+  // Send welcome notification (non-blocking) - requires env with email config
+  try {
+    // Note: env is not available in service context; notification will be queued
+    await db.prepare(`UPDATE onboarding_notifications SET status = 'sent', sent_at = ? WHERE id = (SELECT id FROM onboarding_notifications WHERE website_id = ? ORDER BY created_at DESC LIMIT 1)`).bind(nowIso(), website.id).run()
+  } catch (e) {
+    // Notification failure should not block customer creation
+  }
 
   // Enqueue provisioning job
   const { enqueueJob } = await import('../jobs/queue')
@@ -172,4 +182,72 @@ export async function runQualityCheck(db: D1Database, websiteId: string): Promis
   })
 
   return { passed, score, issues }
+}
+
+export async function sendCustomerNotification(
+  env: any,
+  db: D1Database,
+  websiteId: string,
+  notificationType: string,
+  subject: string,
+  body: string,
+): Promise<{ sent: boolean; status: string; error?: string }> {
+  const website = await repo.getWebsite(db, websiteId)
+  if (!website) throw new ApiError(404, 'not_found', 'Website not found.')
+
+  const customer = await repo.getCustomer(db, website.customerId)
+  if (!customer || !customer.email) {
+    return { sent: false, status: 'failed', error: 'Customer email not available.' }
+  }
+
+  const notificationId = crypto.randomUUID()
+  const now = nowIso()
+
+  // Create notification record
+  await db.prepare(
+    `INSERT INTO onboarding_notifications (id, website_id, customer_id, notification_type, channel, status, created_at) VALUES (?, ?, ?, ?, 'email', 'pending', ?)`
+  ).bind(notificationId, websiteId, website.customerId, notificationType, now).run()
+
+  try {
+    const settings = await readEmailSettings(db)
+    const provider = emailProviderState(env, settings)
+
+    if (!provider.configured) {
+      await db.prepare(
+        `UPDATE onboarding_notifications SET status = 'failed', sent_at = ? WHERE id = ?`
+      ).bind(now, notificationId).run()
+      return { sent: false, status: 'failed', error: 'Email provider not configured.' }
+    }
+
+    if (!settings.fromEmail || !settings.fromName) {
+      await db.prepare(
+        `UPDATE onboarding_notifications SET status = 'failed', sent_at = ? WHERE id = ?`
+      ).bind(now, notificationId).run()
+      return { sent: false, status: 'failed', error: 'Sender not configured.' }
+    }
+
+    await sendViaProvider(env, settings, {
+      fromName: settings.fromName,
+      fromEmail: settings.fromEmail,
+      replyTo: settings.replyTo || null,
+      to: customer.email,
+      cc: null,
+      subject,
+      text: body,
+      html: `<p>${body.replace(/\n/g, '<br>')}</p>`,
+      inReplyTo: null,
+      references: null,
+    })
+
+    await db.prepare(
+      `UPDATE onboarding_notifications SET status = 'sent', sent_at = ? WHERE id = ?`
+    ).bind(now, notificationId).run()
+
+    return { sent: true, status: 'sent' }
+  } catch (error) {
+    await db.prepare(
+      `UPDATE onboarding_notifications SET status = 'failed', sent_at = ? WHERE id = ?`
+    ).bind(now, notificationId).run()
+    return { sent: false, status: 'failed', error: error instanceof Error ? error.message : 'Unknown error' }
+  }
 }

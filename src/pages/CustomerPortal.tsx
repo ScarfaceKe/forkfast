@@ -14,7 +14,11 @@ export function CustomerPortal() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  async function login() {
+  const [otp, setOtp] = useState('')
+  const [otpCustomerId, setOtpCustomerId] = useState('')
+  const [otpSent, setOtpSent] = useState(false)
+
+  async function requestOtp() {
     setLoading(true)
     setError('')
     try {
@@ -25,13 +29,44 @@ export function CustomerPortal() {
       })
       const data: any = await res.json()
       if (!res.ok) throw new Error(data.error?.message || 'Login failed')
-      localStorage.setItem('customerToken', data.data.token)
-      setToken(data.data.token)
-      setCustomer(data.data.customer)
+      setOtpCustomerId(data.data.customerId)
+      setOtpSent(true)
+      if (data.data.otp) setOtp(data.data.otp)
     } catch (e: any) {
       setError(e.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function verifyOtp() {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch(`${API}/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customerId: otpCustomerId, otp }),
+      })
+      const data: any = await res.json()
+      if (!res.ok) throw new Error(data.error?.message || 'Verification failed')
+      localStorage.setItem('customerToken', data.data.token)
+      setToken(data.data.token)
+      setCustomer(data.data.customer)
+      setOtpSent(false)
+      setOtp('')
+    } catch (e: any) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function login() {
+    if (otpSent) {
+      await verifyOtp()
+    } else {
+      await requestOtp()
     }
   }
 
@@ -130,9 +165,15 @@ export function CustomerPortal() {
           {error && <p className="text-red-500 mb-4">{error}</p>}
           <input className="w-full border p-2 mb-3 rounded" placeholder="Email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} />
           <input className="w-full border p-2 mb-3 rounded" placeholder="Phone (2547...)" value={loginPhone} onChange={e => setLoginPhone(e.target.value)} />
+          {otpSent && (
+            <input className="w-full border p-2 mb-3 rounded" placeholder="Enter OTP code" value={otp} onChange={e => setOtp(e.target.value)} />
+          )}
           <button className="w-full bg-green-600 text-white p-2 rounded" onClick={login} disabled={loading}>
-            {loading ? 'Logging in...' : 'Login'}
+            {loading ? 'Processing...' : (otpSent ? 'Verify OTP' : 'Request OTP')}
           </button>
+          {otpSent && (
+            <button className="w-full mt-2 text-sm text-blue-600" onClick={() => { setOtpSent(false); setOtp('') }}>Back</button>
+          )}
         </div>
       </div>
     )

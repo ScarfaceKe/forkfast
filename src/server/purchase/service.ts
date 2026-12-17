@@ -146,6 +146,13 @@ export async function handleCallback(db: D1Database, body: any): Promise<void> {
     })
     await db.prepare('UPDATE demo_previews SET purchased_at = ?, updated_at = ? WHERE id = ?').bind(nowIso(), nowIso(), purchase.previewId).run()
     await repo.recordEvent(db, purchase.previewId, 'payment_completed', purchase.themeKey, { purchaseId: purchase.id, receipt })
+    // Trigger customer creation and website provisioning
+    try {
+      const { createCustomerFromPurchase } = await import('../customers/service')
+      await createCustomerFromPurchase(db, purchase.id)
+    } catch (err) {
+      console.error('Customer creation failed:', err)
+    }
   } else {
     await repo.updatePurchase(db, purchase.id, {
       status: 'failed',
@@ -161,6 +168,13 @@ export async function simulatePayment(db: D1Database, purchaseId: string): Promi
   await repo.updatePurchase(db, purchase.id, { status: 'paid', mpesaReceipt: `TEST-${purchase.id}`, paidAt: nowIso() })
   await db.prepare('UPDATE demo_previews SET purchased_at = ?, updated_at = ? WHERE id = ?').bind(nowIso(), nowIso(), purchase.previewId).run()
   await repo.recordEvent(db, purchase.previewId, 'payment_completed', purchase.themeKey, { purchaseId: purchase.id, test: true })
+  // Trigger customer creation and website provisioning
+  try {
+    const { createCustomerFromPurchase } = await import('../customers/service')
+    await createCustomerFromPurchase(db, purchase.id)
+  } catch (err) {
+    console.error('Customer creation failed:', err)
+  }
 }
 
 export async function getPricing(db: D1Database) {

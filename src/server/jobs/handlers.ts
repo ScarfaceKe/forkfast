@@ -83,6 +83,43 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     return processWhatsAppFollowup(env, db, followupId)
   },
 
+  /**
+   * Provisions a production website from onboarding data. Creates the website
+   * configuration, runs quality checks, and moves to awaiting customer approval.
+   */
+  'website.provision': async ({ db, job }) => {
+    const payload = jobPayload(job)
+    const websiteId = typeof payload.websiteId === 'string' ? payload.websiteId : ''
+    if (!websiteId) throw new Error('website.provision is missing its websiteId payload.')
+    const { getWebsite, getOnboarding, updateWebsiteStatus, updateWebsite } = await import('../customers/repository')
+    const { runQualityCheck } = await import('../customers/service')
+    const website = await getWebsite(db, websiteId)
+    if (!website) throw new Error('Website not found.')
+    const onboarding = await getOnboarding(db, websiteId)
+    if (!onboarding) throw new Error('Onboarding not found.')
+
+    // Move to configuration in progress
+    await updateWebsiteStatus(db, websiteId, 'configuration_in_progress', 'Provisioning started', 'system')
+
+    // Build production URL (subdomain-based until custom domain configured)
+    const productionUrl = `https://${website.subdomain}.forkfast.app`
+    await updateWebsite(db, websiteId, { productionUrl, baseUrl: productionUrl })
+
+    // Move to quality assurance
+    await updateWebsiteStatus(db, websiteId, 'quality_assurance', 'Running quality checks', 'system')
+
+    // Run quality check
+    const qc = await runQualityCheck(db, websiteId)
+
+    if (qc.passed) {
+      await updateWebsiteStatus(db, websiteId, 'awaiting_customer_approval', 'Quality checks passed', 'system')
+    } else {
+      await updateWebsiteStatus(db, websiteId, 'awaiting_customer_info', `Quality check failed: ${qc.issues.join('; ')}`, 'system')
+    }
+
+    return { websiteId, passed: qc.passed, score: qc.score, issues: qc.issues }
+  },
+
   /** Releases jobs whose worker died mid-run so they can be retried. */
   'system.reap_expired_leases': async ({ db }) => {
     const now = nowIso()

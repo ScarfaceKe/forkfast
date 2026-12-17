@@ -1135,5 +1135,190 @@ export const MIGRATIONS: Migration[] = [
       `CREATE INDEX IF NOT EXISTS intake_submissions_lead ON intake_submissions (lead_id, created_at DESC)`,
     ],
   },
+  {
+    version: 11,
+    name: 'automated_website_delivery',
+    statements: [
+      // --- Customer accounts ------------------------------------------------
+      `CREATE TABLE IF NOT EXISTS customers (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
+        purchase_id TEXT REFERENCES website_purchases (id) ON DELETE SET NULL,
+        preview_id TEXT REFERENCES demo_previews (id) ON DELETE SET NULL,
+        email TEXT,
+        phone TEXT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'cancelled')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS customers_purchase ON customers (purchase_id) WHERE purchase_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS customers_lead ON customers (lead_id)`,
+      `CREATE INDEX IF NOT EXISTS customers_email ON customers (lower(email))`,
+
+      // --- Customer sessions (simple token-based auth) ----------------------
+      `CREATE TABLE IF NOT EXISTS customer_sessions (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS customer_sessions_customer ON customer_sessions (customer_id)`,
+
+      // --- Website projects (lifecycle) ------------------------------------
+      `CREATE TABLE IF NOT EXISTS customer_websites (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
+        purchase_id TEXT REFERENCES website_purchases (id) ON DELETE SET NULL,
+        preview_id TEXT REFERENCES demo_previews (id) ON DELETE SET NULL,
+        project_ref TEXT NOT NULL UNIQUE,
+        business_name TEXT NOT NULL,
+        package_name TEXT NOT NULL DEFAULT 'standard',
+        theme_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'payment_pending' CHECK (status IN ('payment_pending', 'payment_verified', 'onboarding_started', 'awaiting_customer_info', 'configuration_in_progress', 'quality_assurance', 'awaiting_customer_approval', 'awaiting_admin_approval', 'live', 'suspended', 'maintenance', 'cancelled')),
+        base_url TEXT,
+        production_url TEXT,
+        subdomain TEXT,
+        custom_domain TEXT,
+        domain_status TEXT NOT NULL DEFAULT 'not_configured' CHECK (domain_status IN ('not_configured', 'pending', 'verified', 'active', 'failed')),
+        ssl_status TEXT NOT NULL DEFAULT 'not_configured' CHECK (ssl_status IN ('not_configured', 'pending', 'active', 'failed')),
+        currency TEXT NOT NULL DEFAULT 'KES',
+        timezone TEXT NOT NULL DEFAULT 'Africa/Nairobi',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        launched_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS customer_websites_customer ON customer_websites (customer_id, updated_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS customer_websites_status ON customer_websites (status, updated_at DESC)`,
+
+      // --- Website status history (audit trail) -----------------------------
+      `CREATE TABLE IF NOT EXISTS website_status_history (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        from_status TEXT,
+        to_status TEXT NOT NULL,
+        reason TEXT,
+        changed_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS website_status_history_website ON website_status_history (website_id, created_at DESC)`,
+
+      // --- Onboarding data --------------------------------------------------
+      `CREATE TABLE IF NOT EXISTS onboarding_submissions (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        business_name TEXT,
+        business_description TEXT,
+        products_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(products_json)),
+        product_prices_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(product_prices_json)),
+        product_photos_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(product_photos_json)),
+        logo_url TEXT,
+        phone TEXT,
+        whatsapp TEXT,
+        email TEXT,
+        location TEXT,
+        opening_hours TEXT,
+        delivery_arrangements TEXT,
+        collection_arrangements TEXT,
+        payment_preferences TEXT,
+        cake_options_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(cake_options_json)),
+        custom_fields_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(custom_fields_json)),
+        completion_percent INTEGER NOT NULL DEFAULT 0 CHECK (completion_percent >= 0 AND completion_percent <= 100),
+        status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed', 'submitted')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS onboarding_submissions_website ON onboarding_submissions (website_id)`,
+      `CREATE INDEX IF NOT EXISTS onboarding_submissions_customer ON onboarding_submissions (customer_id)`,
+
+      // --- Website quality checks ------------------------------------------
+      `CREATE TABLE IF NOT EXISTS website_quality_checks (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        passed INTEGER NOT NULL CHECK (passed IN (0, 1)),
+        score INTEGER NOT NULL CHECK (score >= 0 AND score <= 100),
+        checks TEXT NOT NULL CHECK (json_valid(checks)),
+        issues TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(issues)),
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS website_quality_checks_website ON website_quality_checks (website_id, created_at DESC)`,
+
+      // --- Customer approvals ----------------------------------------------
+      `CREATE TABLE IF NOT EXISTS website_approvals (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        approval_type TEXT NOT NULL CHECK (approval_type IN ('customer', 'admin')),
+        approved INTEGER NOT NULL CHECK (approved IN (0, 1)),
+        approved_by TEXT,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS website_approvals_website ON website_approvals (website_id, created_at DESC)`,
+
+      // --- Subscriptions ----------------------------------------------------
+      `CREATE TABLE IF NOT EXISTS subscriptions (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        package_name TEXT NOT NULL DEFAULT 'standard',
+        billing_cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_cycle IN ('monthly', 'annual', 'one_time')),
+        amount_minor INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'cancelled', 'past_due', 'expired')),
+        next_billing_date TEXT,
+        last_payment_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        cancelled_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (customer_id)`,
+      `CREATE INDEX IF NOT EXISTS subscriptions_status ON subscriptions (status, next_billing_date)`,
+
+      // --- Subscription payments -------------------------------------------
+      `CREATE TABLE IF NOT EXISTS subscription_payments (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL REFERENCES subscriptions (id) ON DELETE CASCADE,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'failed', 'refunded')),
+        payment_provider TEXT NOT NULL DEFAULT 'mpesa',
+        receipt TEXT,
+        paid_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS subscription_payments_subscription ON subscription_payments (subscription_id, created_at DESC)`,
+
+      // --- Onboarding notifications -----------------------------------------
+      `CREATE TABLE IF NOT EXISTS onboarding_notifications (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        notification_type TEXT NOT NULL,
+        channel TEXT NOT NULL DEFAULT 'email',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+        sent_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS onboarding_notifications_website ON onboarding_notifications (website_id)`,
+
+      // --- Customer assistance requests ------------------------------------
+      `CREATE TABLE IF NOT EXISTS assistance_requests (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        subject TEXT NOT NULL,
+        message TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS assistance_requests_customer ON assistance_requests (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS assistance_requests_status ON assistance_requests (status, created_at DESC)`,
+    ],
+  },
 
 ]

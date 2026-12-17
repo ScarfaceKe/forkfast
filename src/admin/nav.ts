@@ -47,6 +47,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Delivery',
     items: [
       { to: '/admin/restaurants', label: 'Restaurants', icon: Building2, stage: 7 },
+      { to: '/admin/customers', label: 'Customers', icon: Building2 },
     ],
   },
   {

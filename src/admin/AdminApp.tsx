@@ -21,6 +21,7 @@ import { AdminNotFound } from './pages/AdminNotFound'
 import { ResearchPage } from './pages/Research'
 import { ResearchReportPage } from './pages/ResearchReport'
 import { IntelligencePage } from './pages/Intelligence'
+import { Customers } from './pages/Customers'
 
 type SessionState =
   | { status: 'loading' }
@@ -63,6 +64,7 @@ export function AdminApp() {
         <Route path="/admin/whatsapp" element={<WhatsAppPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/demo" element={<DemoStudioPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/pricing" element={<PricingPage canWrite={state.session.canWrite} />} />
+        <Route path="/admin/customers" element={<Customers />} />
         <Route path="/admin/conversations" element={<EmailPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/follow-ups" element={<EmailPage canWrite={state.session.canWrite} />} />
         <Route

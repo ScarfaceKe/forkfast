@@ -7,6 +7,7 @@ import { CartDrawer, Footer, Nav } from './components/Layout'
 import { ToastProvider } from './components/Overlay'
 import { StoreProvider } from './lib/store'
 import { About } from './pages/About'
+import { CustomerPortal } from './pages/CustomerPortal'
 import { Checkout } from './pages/Checkout'
 import { DishPage } from './pages/Dish'
 import { Home } from './pages/Home'
@@ -55,6 +56,7 @@ function Pages() {
           <Route path="orders/:reference" element={<OrderTracking />} />
           <Route path="reviews" element={<ReviewsPage />} />
           <Route path="about" element={<About />} />
+          <Route path="customer" element={<CustomerPortal />} />
           <Route path="styleguide" element={<Styleguide />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

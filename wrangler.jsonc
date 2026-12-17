@@ -8,5 +8,27 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  "observability": { "enabled": true }
+  // R2 is not enabled on this account yet. The code treats FILES as optional
+  // (attachments return 503 without it). Re-add this binding after enabling R2:
+  // "r2_buckets": [{ "binding": "FILES", "bucket_name": "forkfast-lead-attachments" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "forkfast-sales",
+      "database_id": "f77b51b6-5248-4af0-bb30-d1dde58dcb5e"
+    }
+  ],
+  "observability": { "enabled": true },
+  // Public origin and environment for cookie Secure/CSRF checks.
+  "vars": {
+    "APP_ENV": "production",
+    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev"
+  },
+  // The postbuild script strips source maps, so do not ask Wrangler to upload them.
+  "upload_source_maps": false,
+  // Cron-triggered job execution - runs the internal tick every minute
+  // to keep the autonomous engine moving 24/7. Requires JOBS_TICK_SECRET to be set.
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  }
 }

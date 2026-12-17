@@ -1,0 +1,362 @@
+// Lead management API. Mounted under /api/admin/leads, behind the admin
+// session middleware, with every mutation additionally guarded by requireWrite
+// (writable role + same-origin). All records and files are scoped to the lead
+// and reachable only by an authorised administrator.
+import { Hono } from 'hono'
+
+import { recordAudit } from '../audit/log'
+import { requireWrite, type AdminEnv } from '../auth/guard'
+import { all, requireDb } from '../db/client'
+import { ApiError, handleApiError } from '../http/errors'
+import { jsonError, jsonOk } from '../http/responses'
+import { attachmentResponse, deleteAttachment, attachmentRow, storeAttachment } from '../leads/attachments'
+import { parseLeadInput, parsePermissionInput } from '../leads/input'
+import {
+  addLeadNote,
+  archiveLead,
+  changeLeadStatus,
+  createLead,
+  findDuplicates,
+  getLead,
+  leadCategories,
+  leadStats,
+  LeadDuplicateError,
+  LeadValidationError,
+  listLeads,
+  restoreLead,
+  updateLead,
+  updatePermission,
+} from '../leads/repository'
+import { LEAD_STATUSES, normaliseWebUrl, type LeadStatus } from '../../shared/leads'
+
+function handleLeadError(error: unknown): Response {
+  if (error instanceof LeadValidationError) {
+    return jsonError(422, 'validation_failed', error.message, { fieldErrors: error.errors })
+  }
+  if (error instanceof LeadDuplicateError) {
+    return jsonError(409, 'possible_duplicate', error.message, { candidates: error.candidates })
+  }
+  return handleApiError(error)
+}
+
+async function readJson(request: { json: () => Promise<unknown> }): Promise<Record<string, unknown>> {
+  const body = await request.json().catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+  }
+  return body as Record<string, unknown>
+}
+
+export function createLeadRoutes(): Hono<AdminEnv> {
+  const routes = new Hono<AdminEnv>()
+
+  // --- Reference data -----------------------------------------------------
+  routes.get('/meta', async (c) => {
+    const rows = await leadCategories(requireDb(c.env))
+    const toDto = (kind: 'category' | 'subcategory' | 'speciality') =>
+      rows
+        .filter((row) => row.kind === kind)
+        .map((row) => ({ slug: row.slug, label: row.label, kind: row.kind, parentSlug: row.parent_slug }))
+    return jsonOk({ categories: toDto('category'), subcategories: toDto('subcategory'), specialities: toDto('speciality') })
+  })
+
+  routes.get('/stats', async (c) => jsonOk(await leadStats(requireDb(c.env))))
+
+  /** Live duplicate check for the form, before anything is saved. */
+  routes.get('/duplicates', async (c) => {
+    const db = requireDb(c.env)
+    const parsed = parseLeadInput({
+      businessName: c.req.query('name') ?? '',
+      town: c.req.query('town') ?? null,
+      shoppingMall: c.req.query('mall') ?? null,
+      websiteUrl: c.req.query('website') ?? null,
+      channels: [
+        { kind: 'phone', value: c.req.query('phone') ?? '' },
+        { kind: 'whatsapp', value: c.req.query('whatsapp') ?? '' },
+        { kind: 'email', value: c.req.query('email') ?? '' },
+        { kind: 'website', value: c.req.query('website') ?? '' },
+      ].filter((channel) => channel.value),
+    })
+    const candidates = await findDuplicates(db, parsed, c.req.query('exclude') ?? undefined)
+    return jsonOk({ candidates })
+  })
+
+  // Attachment content sits before /:id so "attachments" is never a lead id.
+  routes.get('/:leadId/attachments/:attachmentId/content', async (c) => {
+    const row = await attachmentRow(c.env, c.req.param('attachmentId'))
+    if (!row || row.lead_id !== c.req.param('leadId')) throw new ApiError(404, 'not_found', 'That attachment does not exist.')
+    return attachmentResponse(c.env, c.req.param('attachmentId'))
+  })
+
+  // --- Collection ---------------------------------------------------------
+  routes.get('/', async (c) => {
+    const db = requireDb(c.env)
+    const query = c.req.query()
+    const result = await listLeads(db, {
+      q: query.q,
+      category: query.category,
+      subcategory: query.subcategory,
+      county: query.county,
+      town: query.town,
+      mall: query.mall,
+      websiteStatus: query.websiteStatus,
+      status: query.status,
+      permission: query.permission,
+      readiness: query.readiness,
+      addedFrom: query.addedFrom,
+      addedTo: query.addedTo,
+      sort: query.sort,
+      page: Number(query.page ?? 1),
+      pageSize: Number(query.pageSize ?? 20),
+      includeArchived: query.includeArchived === '1' || query.includeArchived === 'true',
+    })
+    return jsonOk(result)
+  })
+
+  routes.post('/', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const parsed = parseLeadInput(await readJson(c.req))
+    const lead = await createLead(db, admin.id, parsed)
+    await recordAudit(db, {
+      action: 'lead.created',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: lead.id,
+      metadata: { businessName: lead.businessName, category: lead.category, status: lead.status },
+      request: c.req.raw,
+    })
+    return jsonOk({ lead }, { status: 201 })
+  })
+
+  // --- One lead -----------------------------------------------------------
+  routes.get('/:id', async (c) => {
+    const lead = await getLead(requireDb(c.env), c.req.param('id'))
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    return jsonOk({ lead })
+  })
+
+  routes.put('/:id', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const parsed = parseLeadInput(await readJson(c.req))
+    const lead = await updateLead(db, c.req.param('id'), admin.id, parsed)
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    await recordAudit(db, {
+      action: 'lead.updated',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: lead.id,
+      metadata: { businessName: lead.businessName, status: lead.status, websiteStatus: lead.websiteStatus },
+      request: c.req.raw,
+    })
+    return jsonOk({ lead })
+  })
+
+  /** Activity history for one lead, read from the append-only audit log. */
+  routes.get('/:id/activity', async (c) => {
+    const db = requireDb(c.env)
+    const exists = await getLead(db, c.req.param('id'))
+    if (!exists) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    const rows = await all<{ id: string; action: string; outcome: string; actor_email: string | null; metadata: string; created_at: string }>(
+      db,
+      "SELECT id, action, outcome, actor_email, metadata, created_at FROM audit_log WHERE entity_type = 'lead' AND entity_id = ? ORDER BY created_at DESC LIMIT 50",
+      c.req.param('id'),
+    )
+    return jsonOk({
+      activity: rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        outcome: row.outcome,
+        actorEmail: row.actor_email,
+        metadata: JSON.parse(row.metadata) as Record<string, unknown>,
+        createdAt: row.created_at,
+      })),
+    })
+  })
+
+  routes.post('/:id/status', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const body = await readJson(c.req)
+    const status = body.status
+    if (typeof status !== 'string' || !LEAD_STATUSES.some((entry) => entry.value === status)) {
+      throw new ApiError(400, 'bad_request', 'Unknown lead status.')
+    }
+    const current = await getLead(db, c.req.param('id'))
+    if (!current) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    // Archive through the one path that remembers the previous status, so it
+    // can be restored exactly.
+    if (status === 'archived') {
+      const archived = await archiveLead(db, current.id)
+      await recordAudit(db, {
+        action: 'lead.archived',
+        actor: { id: admin.id, email: admin.email },
+        entityType: 'lead',
+        entityId: current.id,
+        metadata: { businessName: current.businessName },
+        request: c.req.raw,
+      })
+      return jsonOk({ lead: archived })
+    }
+    const result = await changeLeadStatus(db, current.id, status as LeadStatus)
+    if (result.problem) {
+      return jsonError(422, 'status_not_allowed', result.problem, { fieldErrors: { status: result.problem } })
+    }
+    await recordAudit(db, {
+      action: 'lead.status_changed',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: current.id,
+      metadata: { from: current.status, to: status },
+      request: c.req.raw,
+    })
+    if (typeof body.note === 'string' && body.note.trim()) {
+      await addLeadNote(db, current.id, admin.id, {
+        body: body.note.trim().slice(0, 4000),
+        kind: 'note',
+        source: null,
+        sourceUrl: null,
+      })
+    }
+    return jsonOk({ lead: result.lead })
+  })
+
+  routes.post('/:id/archive', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const lead = await archiveLead(db, c.req.param('id'))
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    await recordAudit(db, {
+      action: 'lead.archived',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: lead.id,
+      metadata: { businessName: lead.businessName },
+      request: c.req.raw,
+    })
+    return jsonOk({ lead })
+  })
+
+  routes.post('/:id/restore', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const lead = await restoreLead(db, c.req.param('id'))
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    await recordAudit(db, {
+      action: 'lead.restored',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: lead.id,
+      metadata: { status: lead.status },
+      request: c.req.raw,
+    })
+    return jsonOk({ lead })
+  })
+
+  routes.post('/:id/notes', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const body = await readJson(c.req)
+    const text = typeof body.body === 'string' ? body.body.trim() : ''
+    if (!text) throw new ApiError(400, 'bad_request', 'Write something before saving the note.')
+    const note = await addLeadNote(db, c.req.param('id'), admin.id, {
+      body: text.slice(0, 4000),
+      kind: body.kind === 'note' ? 'note' : 'research',
+      source: typeof body.source === 'string' ? body.source.slice(0, 80) : null,
+      sourceUrl: typeof body.sourceUrl === 'string' ? normaliseWebUrl(body.sourceUrl)?.url ?? null : null,
+    })
+    if (!note) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    await recordAudit(db, {
+      action: 'lead.note_added',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: c.req.param('id'),
+      metadata: { kind: note.kind, chars: note.body.length },
+      request: c.req.raw,
+    })
+    return jsonOk({ note }, { status: 201 })
+  })
+
+  routes.post('/:id/permission', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const { input, errors } = parsePermissionInput(await readJson(c.req))
+    if (Object.keys(errors).length) {
+      return jsonError(422, 'validation_failed', 'Please check the highlighted fields.', { fieldErrors: errors })
+    }
+    const lead = await updatePermission(db, c.req.param('id'), admin.id, input)
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    await recordAudit(db, {
+      action: 'lead.permission_updated',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: lead.id,
+      metadata: { status: input.status, channels: input.channels, withdrawn: input.withdrawn },
+      request: c.req.raw,
+    })
+    return jsonOk({ lead })
+  })
+
+  routes.post('/:id/attachments', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const leadId = c.req.param('id')
+    const lead = await getLead(db, leadId)
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+
+    let form: FormData
+    try {
+      form = await c.req.formData()
+    } catch {
+      throw new ApiError(400, 'bad_request', 'Send the files as multipart form data.')
+    }
+    const files = form.getAll('files').filter((value): value is File => typeof File !== 'undefined' && value instanceof File)
+    if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one file.')
+    if (files.length > 10) throw new ApiError(422, 'too_many_files', 'Upload at most 10 files at a time.')
+
+    const category = String(form.get('category') ?? 'document')
+    const description = form.get('description') ? String(form.get('description')).slice(0, 500) : null
+
+    const stored = []
+    for (const file of files) {
+      stored.push(await storeAttachment(c.env, leadId, admin.id, file, category, description))
+    }
+
+    await recordAudit(db, {
+      action: 'lead.attachment_uploaded',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: leadId,
+      metadata: { count: stored.length, category },
+      request: c.req.raw,
+    })
+    return jsonOk({ attachments: stored }, { status: 201 })
+  })
+
+  routes.delete('/:id/attachments/:attachmentId', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const row = await attachmentRow(c.env, c.req.param('attachmentId'))
+    if (!row || row.lead_id !== c.req.param('id')) throw new ApiError(404, 'not_found', 'That attachment does not exist.')
+    await deleteAttachment(c.env, row.id)
+    await recordAudit(db, {
+      action: 'lead.attachment_deleted',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: row.lead_id,
+      metadata: { filename: row.original_filename, category: row.category },
+      request: c.req.raw,
+    })
+    return jsonOk({ deleted: true })
+  })
+
+  routes.all('*', () => {
+    throw new ApiError(404, 'not_found', 'Unknown lead endpoint.')
+  })
+
+  routes.onError((error) => handleLeadError(error))
+
+  return routes
+}
+

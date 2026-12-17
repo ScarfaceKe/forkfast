@@ -1,0 +1,77 @@
+import express from 'express'
+import { loadConfig } from './config.js'
+import { ForkfastClient } from './forkfast-client.js'
+import { ConnectionManager } from './connection.js'
+import { pushInbound } from './inbound.js'
+
+const config = loadConfig()
+const client = new ForkfastClient(config)
+
+let manager: ConnectionManager
+
+const push = async (path: string, body: unknown) => {
+  await client.push(path, body)
+}
+
+manager = new ConnectionManager(
+  config,
+  push,
+  async (msg) => { await pushInbound(config, client, msg) },
+  async (id, status, ts) => { await client.push('/api/internal/whatsapp/events/status-update', { providerMessageId: id, status, timestamp: ts }) },
+)
+
+const app = express()
+app.use(express.json({ limit: '10mb' }))
+
+// health
+app.get('/health', (_req, res) => res.json({ ok: true }))
+
+// status
+app.get('/status', (_req, res) => res.json({ state: manager.getState() }))
+
+// connect/start
+app.post('/connect', async (_req, res) => {
+  try {
+    await manager.start()
+    res.json({ ok: true, state: manager.getState() })
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message ?? 'start_failed' })
+  }
+})
+
+// disconnect
+app.post('/disconnect', async (_req, res) => {
+  await manager.stop()
+  res.json({ ok: true, state: manager.getState() })
+})
+
+// logout
+app.post('/logout', async (_req, res) => {
+  await manager.logout()
+  res.json({ ok: true, state: manager.getState() })
+})
+
+// send
+app.post('/send', async (req, res) => {
+  const secret = (config.serviceSecret ?? '').trim()
+  const auth = req.headers.authorization ?? ''
+  if (auth !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' })
+  // signature check
+  const sig = String(req.headers['x-forkfast-signature'] ?? '')
+  const raw = JSON.stringify(req.body)
+  const { createHmac } = await import('node:crypto')
+  const expected = createHmac('sha256', secret).update(raw).digest('hex')
+  if (sig !== expected) return res.status(401).json({ error: 'bad_signature' })
+  const { toJid, text } = req.body ?? {}
+  try {
+    const result = await manager.send(String(toJid), String(text))
+    res.json({ providerMessageId: result.providerMessageId })
+  } catch (e: any) {
+    res.status(502).json({ error: e?.message ?? 'send_failed' })
+  }
+})
+
+const port = config.port
+app.listen(port, () => {
+  console.log(`whatsapp service listening on ${port}`)
+})

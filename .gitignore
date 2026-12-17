@@ -6,3 +6,7 @@ dist
 !.dev.vars.example
 .DS_Store
 *.log
+# Local QA screenshots and artifacts
+/artifacts/
+/*.png
+/tmp-*.mjs

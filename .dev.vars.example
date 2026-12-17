@@ -1,0 +1,48 @@
+# Local development values. Copy to `.dev.vars` (git-ignored) and fill in.
+# Never commit `.dev.vars`.
+
+# Administrator password for /admin. Required: without it every sign-in fails
+# with `503 auth_not_configured`. Use a long, unique value, and set the same
+# variable in Sites → Project settings → Secrets for the deployed site.
+# ADMIN_PASSWORD=
+
+# Origin used for the cookie `Secure` flag and CSRF checks.
+# APP_ORIGIN=http://localhost:5308
+# APP_ENV=development
+
+# Optional email stored on the provisioned owner administrator.
+# ADMIN_EMAILS=admin@example.com
+
+# Background job scheduler secret. Empty disables POST /api/internal/tick, so
+# research jobs stay queued until a scheduler calls it.
+# JOBS_TICK_SECRET=
+
+# Research engine. "rules" reads recorded data and the supplied website only.
+# "openai" is a paid external integration: do not enable it without approval.
+# AI_PROVIDER=rules
+# AI_MODEL=
+# OPENAI_API_KEY=
+# Optional cost-estimate inputs, USD per million tokens (default 0).
+# AI_INPUT_USD_PER_MTOK=
+# AI_OUTPUT_USD_PER_MTOK=
+
+# Business defaults for the sales platform (the demo storefront stays USD).
+# BUSINESS_TIMEZONE=Africa/Nairobi
+# SALES_CURRENCY=KES
+
+# Email (Stage 5). The provider is chosen in /admin/email, not here. Without an
+# API key, live sending is blocked; the built-in "test" provider simulates
+# acceptance and never leaves the server.
+# EMAIL_API_KEY=
+# EMAIL_WEBHOOK_SECRET=
+# EMAIL_UNSUBSCRIBE_SECRET=
+# EMAIL_TEST_RECIPIENT=qa@example.com
+# Local QA only: points the Resend adapter at a local stub. The app ignores
+# this value outside development (APP_ENV=development).
+# EMAIL_API_BASE_URL=http://127.0.0.1:4010
+
+# WhatsApp (Stage 6, Baileys). The Worker talks to a separate Node.js Baileys
+# service. Empty WHATSAPP_SERVICE_URL disables WhatsApp.
+# WHATSAPP_SERVICE_URL=http://127.0.0.1:8787
+# WHATSAPP_SERVICE_SECRET=
+# WHATSAPP_MEDIA_MAX_BYTES=5242880

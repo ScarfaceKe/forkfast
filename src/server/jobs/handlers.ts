@@ -1,0 +1,179 @@
+// Handler registry. Stage 2 ships only infrastructure handlers; research,
+// drafting, email and WhatsApp handlers are added in their own stages.
+import { nowIso, run } from '../db/client'
+import { deliverMessage, processFollowup } from '../email/service'
+import { deliverMessage as deliverWhatsApp, processFollowup as processWhatsAppFollowup } from '../whatsapp/service'
+import type { Env } from '../env'
+import { advanceBatch } from '../research/batch'
+import { runResearchJob } from '../research/engine'
+import { runScheduler } from '../intelligence/scheduler'
+import { claimJobs, completeJob, failJob, jobPayload, type JobRow } from './queue'
+
+export interface JobContext {
+  job: JobRow
+  env: Env
+  db: D1Database
+}
+
+export type JobHandler = (context: JobContext) => Promise<unknown>
+
+export const JOB_HANDLERS: Record<string, JobHandler> = {
+  /** Diagnostic handler: proves the queue, lease and retry plumbing end to end. */
+  'system.noop': async ({ job }) => ({ echoed: jobPayload(job), ranAt: nowIso() }),
+
+  /**
+   * One AI research run. The research request row is created first; this handler
+   * only executes it, so a retry reuses the same request and never duplicates
+   * the report.
+   */
+  'research.run': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const researchJobId = typeof payload.researchJobId === 'string' ? payload.researchJobId : ''
+    if (!researchJobId) throw new Error('research.run is missing its researchJobId payload.')
+    return runResearchJob(env, db, researchJobId)
+  },
+
+  /**
+   * Durable autonomous scheduler wake-up. It recovers failed research, queues
+   * due research for intake leads, and schedules its own next wake-up.
+   */
+  'intelligence.scheduler': async ({ env, db }) => runScheduler(env, db),
+
+  /**
+   * One step of an optional batch: queue at most one research request, after
+   * checking the feature flag, duplicate guard and configured usage limits.
+   */
+  'research.batch': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const batchId = typeof payload.batchId === 'string' ? payload.batchId : ''
+    if (!batchId) throw new Error('research.batch is missing its batchId payload.')
+    return advanceBatch(env, db, batchId)
+  },
+
+  /**
+   * Sends one approved email. The provider call is idempotent by message state:
+   * a retried job never sends a message the provider already accepted.
+   */
+  'email.send': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const messageId = typeof payload.messageId === 'string' ? payload.messageId : ''
+    if (!messageId) throw new Error('email.send is missing its messageId payload.')
+    return deliverMessage(env, db, messageId)
+  },
+
+  /** One due follow-up: permission, suppression and reply checks happen first. */
+  'email.followup': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const followupId = typeof payload.followupId === 'string' ? payload.followupId : ''
+    if (!followupId) throw new Error('email.followup is missing its followupId payload.')
+    return processFollowup(env, db, followupId)
+  },
+
+  'whatsapp.send': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const messageId = typeof payload.messageId === 'string' ? payload.messageId : ''
+    if (!messageId) throw new Error('whatsapp.send is missing its messageId payload.')
+    return deliverWhatsApp(env, db, messageId)
+  },
+
+  'whatsapp.followup': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const followupId = typeof payload.followupId === 'string' ? payload.followupId : ''
+    if (!followupId) throw new Error('whatsapp.followup is missing its followupId payload.')
+    return processWhatsAppFollowup(env, db, followupId)
+  },
+
+  /** Releases jobs whose worker died mid-run so they can be retried. */
+  'system.reap_expired_leases': async ({ db }) => {
+    const now = nowIso()
+    const requeued = await run(
+      db,
+      `UPDATE jobs SET status = 'queued', run_at = ?, locked_at = NULL, locked_by = NULL, lock_expires_at = NULL, updated_at = ?
+        WHERE status = 'running' AND attempts < max_attempts AND lock_expires_at IS NOT NULL AND lock_expires_at <= ?`,
+      now,
+      now,
+      now,
+    )
+    const failed = await run(
+      db,
+      `UPDATE jobs SET status = 'failed', finished_at = ?, locked_at = NULL, locked_by = NULL, lock_expires_at = NULL,
+              updated_at = ?, last_error = COALESCE(last_error, 'Lease expired after the final attempt.')
+        WHERE status = 'running' AND attempts >= max_attempts AND lock_expires_at IS NOT NULL AND lock_expires_at <= ?`,
+      now,
+      now,
+      now,
+    )
+    return { requeued, failed }
+  },
+}
+
+export interface TickSummary {
+  claimed: number
+  succeeded: number
+  failed: number
+  durationMs: number
+}
+
+/**
+ * Runs one batch of due jobs. Safe to call concurrently and repeatedly: work is
+ * claimed with an expiring lease, and a job that is already running is not
+ * handed out twice.
+ */
+export async function runDueJobs(
+  db: D1Database,
+  env: Env,
+  options: { worker: string; limit?: number; handlerTimeoutMs?: number },
+): Promise<TickSummary> {
+  const startedAt = Date.now()
+  const jobs = await claimJobs(db, { worker: options.worker, limit: options.limit })
+  let succeeded = 0
+  let failed = 0
+
+  for (const job of jobs) {
+    const handler = JOB_HANDLERS[job.type]
+    if (!handler) {
+      // Unknown handler: retry a few times in case a newer deployment adds it,
+      // then stop. The failure is visible in the admin monitor.
+      await failJob(db, job, new Error(`No handler registered for job type "${job.type}".`))
+      failed += 1
+      continue
+    }
+    try {
+      // Research performs several network reads and, when configured, an AI
+      // call; the generic 20s budget is too small for it.
+      const timeout =
+        options.handlerTimeoutMs ??
+        (job.type === 'research.run'
+          ? 120_000
+          : job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
+            ? 60_000
+            : 20_000)
+      const result = await withTimeout(handler({ job, env, db }), timeout)
+      await completeJob(db, job, result)
+      succeeded += 1
+    } catch (error) {
+      await failJob(db, job, error)
+      failed += 1
+    }
+  }
+
+  // Expired leases are reclaimed by the next claim (and by the reaper handler);
+  // sweeping them again here would duplicate that logic.
+  return { claimed: jobs.length, succeeded, failed, durationMs: Date.now() - startedAt }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Handler timed out after ${ms}ms.`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}

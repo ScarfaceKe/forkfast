@@ -1,0 +1,500 @@
+import type { WhatsAppConnectionStatus, WhatsAppMessageType } from '../../shared/whatsapp'
+import { normalisePhone, phoneToJid, WHATSAPP_OPT_OUT_PATTERNS } from '../../shared/whatsapp'
+import { classifyReply } from '../email/service'
+import { recordAudit } from '../audit/log'
+import { getLead } from '../leads/repository'
+import { getApprovedPreviewForLead } from '../demo/service'
+import { ApiError } from '../http/errors'
+import { enqueueJob } from '../jobs/queue'
+import { first, nowIso, run } from '../db/client'
+import type { Env } from '../env'
+import * as repo from './repository'
+
+
+export const WHATSAPP_BODY_MAX = 4_000
+
+export async function previewUrlForLead(env: Env, db: D1Database, leadId: string): Promise<string> {
+  const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '') || 'https://forkfast.example'
+  try {
+    const approved = await getApprovedPreviewForLead(db, leadId)
+    if (approved) return `${origin}/demo/${approved.id}`
+  } catch {
+    // Fall back to the generic preview if demo lookup fails.
+  }
+  return `${origin}/preview/${leadId}`
+}
+
+export async function whatsappPermission(db: D1Database, leadId: string): Promise<{ ok: boolean; detail: string }> {
+  const row = await first<{ status: string; channels: string; withdrawn_at: string | null }>(db, 'SELECT status, channels, withdrawn_at FROM lead_permissions WHERE lead_id = ?', leadId)
+  if (!row) return { ok: false, detail: 'No communication permission is recorded for this business.' }
+  let channels: string[] = []
+  try { channels = JSON.parse(row.channels) as string[] } catch { channels = [] }
+  if (row.withdrawn_at) return { ok: false, detail: 'Communication permission was withdrawn.' }
+  if (row.status === 'do_not_contact') return { ok: false, detail: 'The business is marked do-not-contact.' }
+  if (row.status !== 'whatsapp' && row.status !== 'multiple') return { ok: false, detail: 'WhatsApp contact permission is not recorded.' }
+  if (!channels.includes('whatsapp')) return { ok: false, detail: 'Permission does not include WhatsApp.' }
+  return { ok: true, detail: 'WhatsApp contact permission is recorded.' }
+}
+
+export async function connectionStatus(db: D1Database): Promise<repo.ConnectionRow> {
+  return repo.getConnection(db)
+}
+
+export async function updateConnection(db: D1Database, patch: Parameters<typeof repo.updateConnection>[1]): Promise<void> {
+  await repo.updateConnection(db, patch)
+}
+
+export async function ensureContact(db: D1Database, leadId: string, phone: string, jid: string, name = ''): Promise<repo.ContactRow> {
+  const lead = await getLead(db, leadId)
+  if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+  return repo.ensureContact(db, leadId, phone, jid, name)
+}
+
+export async function ensureConversation(db: D1Database, leadId: string, phone: string, jid: string): Promise<repo.ConversationRow> {
+  const contacts = await repo.contactsForLead(db, leadId)
+  let contact = contacts.find((c) => c.phone === normalisePhone(phone))
+  if (!contact) contact = await repo.ensureContact(db, leadId, phone, jid, '')
+  const existing = await first<{ id: string }>(db, 'SELECT id FROM whatsapp_conversations WHERE lead_id = ? AND contact_id = ? ORDER BY updated_at DESC LIMIT 1', leadId, contact.id)
+  if (existing) {
+    const row = await repo.getConversationRow(db, existing.id)
+    if (row) return row
+  }
+  return repo.createConversation(db, { leadId, contactId: contact.id, jid })
+}
+
+export async function createDraft(db: D1Database, adminId: string, input: { leadId: string; phone: string; body: string; aiGenerated?: boolean }): Promise<repo.MessageRow> {
+  const lead = await getLead(db, input.leadId)
+  if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+  if (lead.archivedAt) throw new ApiError(409, 'lead_archived', 'Restore the lead before messaging it.')
+  const phone = normalisePhone(input.phone)
+  if (!phone) throw new ApiError(422, 'invalid_phone', 'A valid phone number is required.')
+  const body = (input.body ?? '').trim()
+  if (body.length < 1) throw new ApiError(422, 'validation_failed', 'Write a message before saving.')
+  if (body.length > WHATSAPP_BODY_MAX) throw new ApiError(422, 'validation_failed', `Keep the message under ${WHATSAPP_BODY_MAX} characters.`)
+  const permission = await whatsappPermission(db, lead.id)
+  if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
+  const suppressed = await repo.findSuppression(db, phone)
+  if (suppressed) throw new ApiError(409, 'suppressed', 'This number is suppressed, so it cannot be messaged.')
+  const contacts = await repo.contactsForLead(db, lead.id)
+  const contact = contacts.find((c) => c.phone === phone)
+  const jid = contact?.jid || phoneToJid(phone)
+  const conversation = await ensureConversation(db, lead.id, phone, jid)
+  const message = await repo.insertMessage(db, {
+    conversationId: conversation.id,
+    direction: 'outbound',
+    status: 'draft',
+    fromJid: '',
+    toJid: jid,
+    bodyText: body,
+    aiGenerated: Boolean(input.aiGenerated),
+    authorAdminId: adminId,
+  })
+  await repo.touchConversation(db, conversation.id, { lastMessageAt: nowIso() })
+  return message
+}
+
+export async function approveMessage(db: D1Database, adminId: string, messageId: string): Promise<repo.MessageRow> {
+  const message = await repo.getMessageRow(db, messageId)
+  if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  if (message.direction !== 'outbound') throw new ApiError(409, 'not_approvable', 'Only an outgoing message can be approved.')
+  if (!['draft', 'pending_approval', 'rejected'].includes(message.status)) throw new ApiError(409, 'not_approvable', 'This message has already been approved or sent.')
+  await repo.updateMessageFields(db, messageId, { status: 'approved', approvedBy: adminId, approvedAt: nowIso() })
+  const updated = await repo.getMessageRow(db, messageId)
+  if (!updated) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  return updated
+}
+
+export async function queueMessageSend(db: D1Database, adminId: string, messageId: string): Promise<{ message: repo.MessageRow; queued: boolean }> {
+  const message = await repo.getMessageRow(db, messageId)
+  if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  if (message.direction !== 'outbound') throw new ApiError(409, 'not_sendable', 'Only an outgoing message can be sent.')
+  if (['sent', 'delivered', 'read', 'queued', 'sending'].includes(message.status)) throw new ApiError(409, 'already_queued', 'This message is already queued or has been sent.')
+  const conversation = await repo.getConversationRow(db, message.conversation_id)
+  if (!conversation) throw new ApiError(404, 'not_found', 'The conversation is missing.')
+  const lead = await getLead(db, conversation.lead_id)
+  if (!lead) throw new ApiError(404, 'not_found', 'The linked business no longer exists.')
+  const permission = await whatsappPermission(db, lead.id)
+  if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
+  const suppressed = await repo.findSuppression(db, normalisePhone(conversation.contact_phone ?? ''))
+  if (suppressed) throw new ApiError(409, 'suppressed', 'This number is suppressed, so it cannot be messaged.')
+  const conn = await repo.getConnection(db)
+  if (conn.status !== 'connected') throw new ApiError(409, 'not_connected', 'WhatsApp is not connected. Connect it first.')
+  await repo.updateMessageFields(db, messageId, { status: 'queued', error: null })
+  await enqueueJob(db, { type: 'whatsapp.send', payload: { messageId }, idempotencyKey: `whatsapp.send:${messageId}`, maxAttempts: 3, priority: 40, createdBy: adminId })
+  const queued = await repo.getMessageRow(db, messageId)
+  if (!queued) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  await recordAudit(db, { action: 'whatsapp.queued', actor: { id: adminId, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { conversationId: message.conversation_id } })
+  return { message: queued, queued: true }
+}
+
+export async function deliverMessage(env: Env, db: D1Database, messageId: string): Promise<repo.MessageRow> {
+  const message = await repo.getMessageRow(db, messageId)
+  if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  if (['sent', 'delivered', 'read'].includes(message.status)) return message
+  if (!['queued', 'approved', 'sending'].includes(message.status)) throw new ApiError(409, 'not_sendable', `A message with status ${message.status} cannot be sent.`)
+  const conversation = await repo.getConversationRow(db, message.conversation_id)
+  if (!conversation) throw new ApiError(404, 'not_found', 'The conversation is missing.')
+  const conn = await repo.getConnection(db)
+  if (conn.status !== 'connected' || !conn.service_url) throw new ApiError(409, 'not_connected', 'WhatsApp is not connected.')
+  await repo.updateMessageFields(db, messageId, { status: 'sending' })
+  const secret = (env.WHATSAPP_SERVICE_SECRET ?? '').trim()
+  if (!secret) throw new ApiError(503, 'service_not_configured', 'WHATSAPP_SERVICE_SECRET is not configured.')
+  const url = `${conn.service_url.replace(/\/+$/, '')}/send`
+  const payload = { messageId, toJid: message.to_jid, text: message.body_text }
+  const signature = await sign(secret, JSON.stringify(payload))
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, 'X-Forkfast-Signature': signature }, body: JSON.stringify(payload) })
+  const body = (await response.json().catch(() => null)) as { providerMessageId?: string; error?: string } | null
+  if (!response.ok || !body?.providerMessageId) {
+    await repo.updateMessageFields(db, messageId, { status: 'failed', error: (body?.error ?? `Service rejected the message (${response.status}).`).slice(0, 500) })
+    throw new ApiError(502, 'service_rejected', body?.error ?? 'The WhatsApp service rejected the message.')
+  }
+  await repo.updateMessageFields(db, messageId, { status: 'sent', providerMessageId: body.providerMessageId, sentAt: nowIso(), error: null })
+  await repo.touchConversation(db, message.conversation_id, { lastMessageAt: nowIso() })
+  await repo.updateConnection(db, { lastOutgoingAt: nowIso() })
+  await recordAudit(db, { action: 'whatsapp.sent', actor: { id: null, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { providerMessageId: body.providerMessageId } })
+  const updated = await repo.getMessageRow(db, messageId)
+  if (!updated) throw new ApiError(404, 'not_found', 'That message does not exist.')
+  return updated
+}
+
+async function sign(secret: string, body: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function generateReplyCandidates(input: {
+  inboundText: string
+  history: repo.MessageRow[]
+  leadName: string
+  category: string | null
+  previewUrl: string
+  stage: string
+  classification: string
+}): { candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high' } {
+  const text = (input.inboundText ?? '').trim()
+  const name = input.leadName || 'there'
+  const preview = input.previewUrl
+  const candidates: string[] = []
+  let risk: 'low' | 'high' = 'low'
+  let reasoning = 'Routine sales question; safe to answer automatically.'
+  const push = (s: string) => { if (s && !candidates.includes(s)) candidates.push(s) }
+
+  if (/\b(price|cost|how much|charges?|fee)\b/i.test(text)) {
+    push(`Happy to share pricing, ${name}. It depends on the pages and features you need, so I will send a short quote once I know your menu size. In the meantime, here is the concept: ${preview}`)
+    push(`Pricing is tailored to the business, ${name}. Tell me your menu size and I will quote. Concept: ${preview}`)
+    push(`I can quote once I know how many products you have, ${name}. The preview is here: ${preview}`)
+  } else if (/\b(mpesa|mpesa|m-pesa|payment)\b/i.test(text)) {
+    push(`Yes, payments can be arranged including M-Pesa when we set up the site, ${name}. I will confirm the exact options for you. Preview: ${preview}`)
+    push(`Payment options including M-Pesa are confirmed during setup, ${name}. Here is the concept: ${preview}`)
+    push(`We confirm payment methods (including M-Pesa) when configuring the site, ${name}. Preview: ${preview}`)
+  } else if (/\b(design|change|colour|color|brand|logo|photo)\b/i.test(text)) {
+    push(`We use your branding, colours and product photos, ${name}, so it feels like your business. You can request changes before launch. Preview: ${preview}`)
+    push(`Your logo, colours and menu photos are included, ${name}. Changes are possible before launch. Preview: ${preview}`)
+    push(`The site reflects your brand and menu photos, ${name}. We adjust design before launch. Preview: ${preview}`)
+  } else if (/\b(example|demo|see|show|look)\b/i.test(text)) {
+    push(`Here is a concept tailored to your business, ${name}: ${preview}. Take a look and tell me what you think.`)
+    push(`Have a look at this preview, ${name}: ${preview}. Happy to adjust it.`)
+    push(`This is the concept I put together, ${name}: ${preview}. Let me know your thoughts.`)
+  } else if (/\b(how (does|do|it) work|how work)\b/i.test(text)) {
+    push(`Customers browse your menu, add items to cart and place an order online, ${name}. You receive the order and confirm it. Preview: ${preview}`)
+    push(`It is an online ordering page for your menu, ${name}. Orders come to you to confirm. Preview: ${preview}`)
+    push(`Simple online ordering: customers pick items, you confirm. Preview: ${preview}`)
+  } else if (/\b(interested|yes|sounds good|like it|great)\b/i.test(text)) {
+    push(`Glad to hear it, ${name}. View the preview here: ${preview}. Shall I walk you through the next steps?`)
+    push(`Great, ${name}. Take a look at the preview: ${preview}. Let me know if you would like to proceed.`)
+    push(`Nice, ${name}. Preview: ${preview}. I can share the next steps whenever you are ready.`)
+  } else if (/\b(not interested|no thanks|no thank you|don't want|do not want)\b/i.test(text)) {
+    push(`No problem at all, ${name}. Thanks for your time. I will not message again.`)
+    push(`Understood, ${name}. No worries, and I will stop messaging.`)
+    push(`Fair enough, ${name}. Wishing you well.`)
+  } else if (/\b(call me|phone me|ring me)\b/i.test(text)) {
+    push(`Of course, ${name}. What time works best for a quick call?`)
+    push(`Happy to call, ${name}. Share a good time and number.`)
+    push(`Sure, ${name}. When is convenient for a call?`)
+  } else if (/\b(more info|more information|details|send more)\b/i.test(text)) {
+    push(`Happy to share more, ${name}. Here is the preview: ${preview}. What would you like to know?`)
+    push(`Sure, ${name}. Preview: ${preview}. Ask me anything.`)
+    push(`I can send details, ${name}. Start with the preview: ${preview}.`)
+  } else if (/\b(think|later|will get back|consider)\b/i.test(text)) {
+    push(`No rush, ${name}. Take your time with the preview: ${preview}. I can follow up later.`)
+    push(`Sure, ${name}. Preview: ${preview}. Let me know when you are ready.`)
+    push(`Take your time, ${name}. I will check in later. Preview: ${preview}`)
+  } else if (/\b(bakery|cake|pizza|restaurant|cafe|hotel|kibanda|choma|nyama)\b/i.test(text)) {
+    push(`Yes, we build ordering sites for food businesses like yours, ${name}. Preview: ${preview}`)
+    push(`We do, ${name}. Here is a concept for you: ${preview}`)
+    push(`Absolutely, ${name}. Take a look: ${preview}`)
+  } else {
+    push(`Thanks for your message, ${name}. Here is your preview: ${preview}. What would you like to know?`)
+    push(`Got it, ${name}. Preview: ${preview}. Happy to answer any questions.`)
+    push(`Noted, ${name}. Take a look at the preview: ${preview}.`)
+    risk = 'high'
+    reasoning = 'Unclear intent; flagged for review.'
+  }
+
+  // Ready to proceed / negotiation / legal -> high risk
+  if (/\b(ready|proceed|contract|legal|complain|refund|discount|negotiate)\b/i.test(text)) {
+    risk = 'high'
+    reasoning = 'May need human attention (commitment/negotiation).'
+  }
+
+  // Ensure 3-4 candidates
+  while (candidates.length < 3) push(`Thanks, ${name}. Preview: ${preview}`)
+  const trimmed = candidates.slice(0, 4)
+  const selectedIndex = 0
+  return { candidates: trimmed, selectedIndex, reasoning, risk }
+}
+
+export async function processInbound(env: Env, db: D1Database, input: {
+  providerMessageId: string
+  fromJid: string
+  fromPhone: string
+  toJid?: string
+  body: string
+  messageType: WhatsAppMessageType
+  mediaStorageKey?: string | null
+  mediaFileName?: string | null
+  mediaContentType?: string | null
+  mediaSizeBytes?: number | null
+  messageTimestamp?: string | null
+  fromMe?: boolean
+}): Promise<{ action: string; conversationId?: string; unmatchedId?: string }> {
+  const phone = normalisePhone(input.fromPhone || input.fromJid)
+  const existing = await repo.findMessageByProviderId(db, input.providerMessageId)
+  if (existing) return { action: 'duplicate' }
+
+  const suppressed = await repo.findSuppression(db, phone)
+  if (suppressed) {
+    await recordAudit(db, { action: 'whatsapp.inbound_suppressed', entityType: 'whatsapp_message', entityId: null, metadata: { phone } })
+    return { action: 'suppressed' }
+  }
+
+  const contact = await repo.contactByPhone(db, phone)
+  let leadId: string | null = null
+  let conversation: repo.ConversationRow | null = null
+  if (contact) {
+    leadId = contact.lead_id
+    const convs = await repo.conversationsForPhone(db, phone)
+    if (convs.length === 1) conversation = convs[0]
+    else if (convs.length === 0) conversation = await repo.createConversation(db, { leadId, contactId: contact.id, jid: input.fromJid })
+    else {
+      const unmatchedId = await repo.insertUnmatched(db, { fromJid: input.fromJid, fromPhone: phone, body: input.body, messageType: input.messageType, reason: 'ambiguous_contact' })
+      return { action: 'unmatched', unmatchedId }
+    }
+  }
+
+  if (!conversation || !leadId) {
+    const unmatchedId = await repo.insertUnmatched(db, { fromJid: input.fromJid, fromPhone: phone, body: input.body, messageType: input.messageType, reason: 'unknown_sender' })
+    return { action: 'unmatched', unmatchedId }
+  }
+
+  let mediaId: string | null = null
+  if (input.mediaStorageKey) {
+    mediaId = await repo.insertMedia(db, { messageId: null, fileName: input.mediaFileName ?? 'media', contentType: input.mediaContentType ?? 'application/octet-stream', sizeBytes: input.mediaSizeBytes ?? 0, storageKey: input.mediaStorageKey })
+  }
+
+  const classifier = classifyReply(input.body ?? '')
+  const isOptOut = WHATSAPP_OPT_OUT_PATTERNS.test(input.body ?? '') || classifier.classification === 'opt_out'
+
+  const message = await repo.insertMessage(db, {
+    conversationId: conversation.id,
+    direction: 'inbound',
+    status: 'received',
+    fromJid: input.fromJid,
+    toJid: input.toJid ?? '',
+    bodyText: input.body ?? '',
+    messageType: input.messageType,
+    mediaId,
+    providerMessageId: input.providerMessageId,
+    fromMe: Boolean(input.fromMe),
+    messageTimestamp: input.messageTimestamp ?? nowIso(),
+    classification: classifier.classification,
+  })
+  await repo.updateMessageFields(db, message.id, { classificationConfidence: classifier.confidence })
+  if (mediaId) await run(db, 'UPDATE whatsapp_media SET message_id = ? WHERE id = ?', message.id, mediaId)
+
+  const stage = isOptOut ? 'opted_out' : classifier.classification === 'not_interested' ? 'not_interested' : classifier.classification === 'pricing' ? 'asking_price' : classifier.classification === 'wants_demo' || classifier.classification === 'more_info' || classifier.classification === 'interested' ? 'interested' : classifier.classification === 'meeting' ? 'ready_to_proceed' : classifier.classification === 'wrong_contact' || classifier.classification === 'unclear' ? 'needs_human' : 'awaiting_response'
+  await repo.touchConversation(db, conversation.id, { status: isOptOut ? 'closed' : 'replied', stage, unread: 1, lastMessageAt: nowIso(), lastInboundAt: nowIso() })
+
+  // Cancel follow-ups on reply
+  await run(db, "UPDATE whatsapp_followups SET status = 'cancelled', note = ?, updated_at = ? WHERE conversation_id = ? AND status IN ('awaiting_approval', 'scheduled', 'paused')", 'Cancelled because the business replied.', nowIso(), conversation.id)
+
+  if (isOptOut) {
+    await repo.addSuppression(db, phone, 'opt_out', { source: 'whatsapp:inbound', note: 'Opt-out reply.' })
+    await recordAudit(db, { action: 'whatsapp.opt_out', entityType: 'whatsapp_message', entityId: message.id, metadata: { phone, leadId } })
+  }
+
+  // Candidate generation + auto-reply
+  const settings = await repo.getAutomationSettings(db)
+  const lead = await getLead(db, leadId)
+  const previewUrl = await previewUrlForLead(env, db, leadId)
+  const candidates = generateReplyCandidates({
+    inboundText: input.body ?? '',
+    history: await repo.messagesForConversation(db, conversation.id),
+    leadName: lead?.businessName ?? '',
+    category: lead?.category ?? null,
+    previewUrl,
+    stage,
+    classification: classifier.classification,
+  })
+  await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, candidates.candidates[candidates.selectedIndex], candidates.reasoning, false)
+
+  const convRow = await repo.getConversationRow(db, conversation.id)
+  const autoAllowed = settings.autoReplyEnabled && !settings.pauseAll && !(convRow?.automation_paused === 1) && candidates.risk === 'low' && settings.allowedAutoTypes.includes('text')
+  let autoSent = false
+  if (autoAllowed) {
+    const selected = candidates.candidates[candidates.selectedIndex]
+    const outbound = await repo.insertMessage(db, {
+      conversationId: conversation.id,
+      direction: 'outbound',
+      status: 'approved',
+      fromJid: '',
+      toJid: input.fromJid,
+      bodyText: selected,
+      messageType: 'text',
+      aiGenerated: true,
+      authorAdminId: null,
+    })
+    await repo.updateMessageFields(db, outbound.id, { approvedBy: 'system', approvedAt: nowIso() })
+    await repo.touchConversation(db, conversation.id, { lastMessageAt: nowIso() })
+    const conn = await repo.getConnection(db)
+    if (conn.status === 'connected' && conn.service_url) {
+      await repo.updateMessageFields(db, outbound.id, { status: 'queued' })
+      await enqueueJob(db, { type: 'whatsapp.send', payload: { messageId: outbound.id }, idempotencyKey: `whatsapp.send:${outbound.id}`, maxAttempts: 3, priority: 40, createdBy: null })
+      autoSent = true
+    }
+    await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, selected, candidates.reasoning, autoSent)
+  }
+
+  await repo.updateConnection(db, { lastIncomingAt: nowIso() })
+  await recordAudit(db, { action: 'whatsapp.inbound', entityType: 'whatsapp_message', entityId: message.id, metadata: { conversationId: conversation.id, classification: classifier.classification, autoSent } })
+
+  return { action: isOptOut ? 'stored_and_suppressed' : (autoSent ? 'stored_and_replied' : 'stored'), conversationId: conversation.id }
+}
+
+export async function updateMessageStatus(db: D1Database, providerMessageId: string, status: 'sent' | 'delivered' | 'read' | 'failed', timestamp?: string): Promise<void> {
+  const message = await repo.findMessageByProviderId(db, providerMessageId)
+  if (!message) return
+  const patch: Record<string, unknown> = { status }
+  if (status === 'sent') patch.sentAt = timestamp ?? nowIso()
+  if (status === 'delivered') patch.deliveredAt = timestamp ?? nowIso()
+  if (status === 'read') patch.readAt = timestamp ?? nowIso()
+  await repo.updateMessageFields(db, message.id, patch as any)
+}
+
+export async function updateConnectionFromService(db: D1Database, payload: { status: WhatsAppConnectionStatus; phoneNumber?: string | null; displayName?: string | null; qrCode?: string | null; qrExpiresAt?: string | null; lastError?: string | null; reconnectAttempts?: number; lastConnectedAt?: string | null }): Promise<void> {
+  await repo.updateConnection(db, {
+    status: payload.status,
+    phoneNumber: payload.phoneNumber ?? undefined,
+    displayName: payload.displayName ?? undefined,
+    qrCode: payload.qrCode ?? undefined,
+    qrExpiresAt: payload.qrExpiresAt ?? undefined,
+    lastError: payload.lastError ?? undefined,
+    reconnectAttempts: payload.reconnectAttempts ?? undefined,
+    lastConnectedAt: payload.lastConnectedAt ?? undefined,
+  })
+}
+
+// Follow-ups
+export async function scheduleFollowupSequence(db: D1Database, adminId: string, conversationId: string, leadId: string): Promise<string[]> {
+  const settings = await repo.getAutomationSettings(db)
+  if (!settings.autoFollowupEnabled) return []
+  const conv = await repo.getConversationRow(db, conversationId)
+  if (conv?.automation_paused) return []
+  const ids: string[] = []
+  const now = new Date()
+  const firstDays = settings.followupFirstDays
+  const secondDays = settings.followupFirstDays + settings.followupSecondDays
+  for (const [seq, days] of [[1, firstDays], [2, secondDays]] as [number, number][]) {
+    if (seq > settings.maxFollowups) break
+    const scheduled = new Date(now.getTime() + days * 24 * 60 * 60 * 1000)
+    const id = (await import('../db/client')).newId()
+    await (await import('../db/client')).run(db, `INSERT INTO whatsapp_followups (id, conversation_id, lead_id, sequence, scheduled_at, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?)`,
+      id, conversationId, leadId, seq, scheduled.toISOString(), adminId, nowIso(), nowIso())
+    ids.push(id)
+  }
+  return ids
+}
+
+export async function processFollowup(env: Env, db: D1Database, followupId: string): Promise<unknown> {
+  const row = await first<{ id: string; conversation_id: string; lead_id: string; sequence: number; status: string; scheduled_at: string }>(db, 'SELECT * FROM whatsapp_followups WHERE id = ?', followupId)
+  if (!row) throw new ApiError(404, 'not_found', 'Follow-up not found.')
+  if (row.status !== 'scheduled' && row.status !== 'awaiting_approval') return { skipped: true, reason: 'not_due' }
+  const conversation = await repo.getConversationRow(db, row.conversation_id)
+  if (!conversation) return { skipped: true, reason: 'no_conversation' }
+  if (conversation.automation_paused) return { skipped: true, reason: 'paused' }
+  // reply check
+  // cancel if replied
+  // heuristic: if inbound count >= 1 and last message is inbound, cancel
+  const lastMsg = await first<{ direction: string }>(db, "SELECT direction FROM whatsapp_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1", row.conversation_id)
+  if (lastMsg?.direction === 'inbound') {
+    await run(db, "UPDATE whatsapp_followups SET status = 'cancelled', note = ?, updated_at = ? WHERE id = ?", 'Cancelled because the business replied.', nowIso(), followupId)
+    return { skipped: true, reason: 'replied' }
+  }
+  const permission = await whatsappPermission(db, row.lead_id)
+  if (!permission.ok) {
+    await run(db, "UPDATE whatsapp_followups SET status = 'cancelled', note = ?, updated_at = ? WHERE id = ?", permission.detail, nowIso(), followupId)
+    return { skipped: true, reason: 'no_permission' }
+  }
+  const suppressed = await repo.findSuppression(db, normalisePhone(conversation.contact_phone ?? ''))
+  if (suppressed) {
+    await run(db, "UPDATE whatsapp_followups SET status = 'cancelled', note = ?, updated_at = ? WHERE id = ?", 'Suppressed.', nowIso(), followupId)
+    return { skipped: true, reason: 'suppressed' }
+  }
+  const conn = await repo.getConnection(db)
+  if (conn.status !== 'connected') {
+    await run(db, "UPDATE whatsapp_followups SET status = 'failed', note = ?, updated_at = ? WHERE id = ?", 'WhatsApp not connected.', nowIso(), followupId)
+    return { skipped: true, reason: 'not_connected' }
+  }
+  const settings = await repo.getAutomationSettings(db)
+  if (!settings.autoFollowupEnabled || settings.pauseAll) {
+    await run(db, "UPDATE whatsapp_followups SET status = 'paused', note = ?, updated_at = ? WHERE id = ?", 'Automation paused.', nowIso(), followupId)
+    return { skipped: true, reason: 'paused' }
+  }
+  // business hours check
+  const hour = new Date().getHours()
+  if (hour < settings.businessHoursStart || hour >= settings.businessHoursEnd) {
+    // reschedule +1 hour
+    const next = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+    await run(db, "UPDATE whatsapp_followups SET scheduled_at = ?, updated_at = ? WHERE id = ?", next, nowIso(), followupId)
+    return { skipped: true, reason: 'outside_business_hours' }
+  }
+  const lead = await getLead(db, row.lead_id)
+  const previewUrl = await previewUrlForLead(env, db, row.lead_id)
+  const body = row.sequence === 1
+    ? `Hi ${lead?.businessName ?? ''}, just checking whether you had a chance to view the website concept. Here's the preview again: ${previewUrl}. Happy to answer any questions.`
+    : `One last follow-up from my side, ${lead?.businessName ?? ''}. If an online ordering website is something you'd consider, here's the concept: ${previewUrl}. No pressure at all.`
+  const message = await repo.insertMessage(db, {
+    conversationId: row.conversation_id,
+    direction: 'outbound',
+    status: 'approved',
+    fromJid: '',
+    toJid: conversation.jid,
+    bodyText: body,
+    aiGenerated: true,
+    authorAdminId: null,
+  })
+  await repo.updateMessageFields(db, message.id, { approvedBy: 'system', approvedAt: nowIso() })
+  await run(db, "UPDATE whatsapp_followups SET message_id = ?, status = 'scheduled', updated_at = ? WHERE id = ?", message.id, nowIso(), followupId)
+  await repo.updateMessageFields(db, message.id, { status: 'queued' })
+  await enqueueJob(db, { type: 'whatsapp.send', payload: { messageId: message.id }, idempotencyKey: `whatsapp.send:${message.id}`, maxAttempts: 3, priority: 40, createdBy: null })
+  await run(db, "UPDATE whatsapp_followups SET status = 'sent', updated_at = ? WHERE id = ?", nowIso(), followupId)
+  return { sent: true, messageId: message.id }
+}
+
+export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string): Promise<{ messageId: string; followups: string[] }> {
+  const lead = await getLead(db, leadId)
+  if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+  const permission = await whatsappPermission(db, leadId)
+  if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
+  const previewUrl = await previewUrlForLead(env, db, leadId)
+  const body = `Hi ${lead.businessName}, I came across your ${lead.category ?? 'business'} and put together a website preview showing how customers could browse your menu and order online. Have a look: ${previewUrl}. Would you be interested?`
+  const message = await createDraft(db, adminId, { leadId, phone, body, aiGenerated: true })
+  const approved = await approveMessage(db, adminId, message.id)
+  await queueMessageSend(db, adminId, approved.id)
+  const conversation = await ensureConversation(db, leadId, phone, phoneToJid(phone))
+  const followups = await scheduleFollowupSequence(db, adminId, conversation.id, leadId)
+  return { messageId: approved.id, followups }
+}
+
+export { toMessage } from './repository'

@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
 
+import { AdminApp } from './admin/AdminApp'
 import { CartDrawer, Footer, Nav } from './components/Layout'
 import { ToastProvider } from './components/Overlay'
 import { StoreProvider } from './lib/store'
@@ -62,17 +63,32 @@ function Pages() {
   )
 }
 
+/**
+ * The admin dashboard is a separate shell: it never renders the storefront
+ * navigation, cart or footer. The storefront routes below are unchanged, and
+ * /admin is not part of the public storefront's route table.
+ */
+function Shell() {
+  const { pathname } = useLocation()
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return <AdminApp />
+  return (
+    <>
+      <ScrollToTop />
+      <Nav />
+      <Pages />
+      <Footer />
+      <CartDrawer />
+    </>
+  )
+}
+
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <StoreProvider>
           <ToastProvider>
-            <ScrollToTop />
-            <Nav />
-            <Pages />
-            <Footer />
-            <CartDrawer />
+            <Shell />
           </ToastProvider>
         </StoreProvider>
       </BrowserRouter>

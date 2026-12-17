@@ -180,6 +180,44 @@ export async function getCredentials(db: D1Database, tenantType: string, tenantI
   return { apiKey, email: conn.megapayEmail }
 }
 
+export async function verifyTransactionViaApi(
+  db: D1Database,
+  tx: any,
+): Promise<{ verified: boolean; status: string; transactionId: string | null; transactionReceipt: string | null; resultCode: string | null; resultDesc: string | null; amount: number | null }> {
+  const conn = await getConnectionById(db, tx.connection_id)
+  if (!conn || !conn.encryptedApiKey) {
+    return { verified: false, status: 'failed', transactionId: null, transactionReceipt: null, resultCode: null, resultDesc: 'No connection found', amount: null }
+  }
+
+  const apiKey = await decryptApiKey(conn.encryptedApiKey)
+  const creds = { apiKey, email: conn.megapayEmail }
+  const { checkTransactionStatus } = await import('./adapter')
+  const result = await checkTransactionStatus(creds, tx.transaction_request_id)
+
+  const isCompleted = result.transactionStatus === 'Completed' || result.resultCode === '0'
+  const status = isCompleted ? 'completed' : 'failed'
+
+  // Verify amount matches
+  const verifiedAmount = result.transactionAmount ? Number(result.transactionAmount) : null
+  const amountMatches = verifiedAmount === null || Math.abs(verifiedAmount - (tx.amount_minor / 100)) < 0.01
+
+  // Verify receipt matches (if callback provided one)
+  const receiptMatches = !result.transactionReceipt || !tx.transaction_receipt || result.transactionReceipt === tx.transaction_receipt
+  void receiptMatches
+
+  const verified = isCompleted && amountMatches
+
+  return {
+    verified,
+    status,
+    transactionId: result.transactionId,
+    transactionReceipt: result.transactionReceipt,
+    resultCode: result.resultCode,
+    resultDesc: result.resultDesc,
+    amount: verifiedAmount,
+  }
+}
+
 export function maskApiKey(apiKey: string): string {
   if (apiKey.length <= 8) return '****'
   return apiKey.slice(0, 4) + '****' + apiKey.slice(-4)

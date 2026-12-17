@@ -163,22 +163,25 @@ export function createAdminMegaPayRoutes() {
         return c.json({ ok: true }, 200)
       }
 
-      const isSuccess = String(payload.ResponseCode) === '0'
-      const status = isSuccess ? 'completed' : 'failed'
+      // Server-side verification: call MegaPay API to confirm transaction status
+      const verification = await megapayService.verifyTransactionViaApi(db, tx)
 
-      await db.prepare(
-        `UPDATE megapay_transactions SET status = ?, transaction_id = ?, transaction_receipt = COALESCE(?, transaction_receipt), result_code = ?, result_desc = ?, webhook_received_at = ?, updated_at = ? WHERE id = ?`
-      ).bind(status, payload.TransactionID || tx.transaction_id, payload.TransactionReceipt, String(payload.ResponseCode), payload.ResponseDescription, now, now, tx.id).run()
+      if (verification.verified) {
+        const receipt = verification.transactionReceipt || payload.TransactionReceipt
+        await db.prepare(
+          `UPDATE megapay_transactions SET status = 'completed', transaction_id = ?, transaction_receipt = COALESCE(?, transaction_receipt), result_code = ?, result_desc = ?, webhook_received_at = ?, verified_at = ?, updated_at = ? WHERE id = ?`
+        ).bind(verification.transactionId || tx.transaction_id, receipt, verification.resultCode || String(payload.ResponseCode), verification.resultDesc || payload.ResponseDescription, now, now, now, tx.id).run()
 
-      if (isSuccess && payload.TransactionReceipt) {
-        // Verify amount matches
-        const paidAmount = Number(payload.TransactionAmount)
-        const expectedAmount = tx.amount_minor / 100
-        if (Math.abs(paidAmount - expectedAmount) < 0.01) {
+        if (receipt) {
           await db.prepare(
             `INSERT OR IGNORE INTO payment_receipts (id, transaction_id, receipt_number, amount_minor, currency, paid_at, created_at) VALUES (?, ?, ?, ?, 'KES', ?, ?)`
-          ).bind(crypto.randomUUID(), tx.id, payload.TransactionReceipt, tx.amount_minor, payload.TransactionDate || now, now).run()
+          ).bind(crypto.randomUUID(), tx.id, receipt, tx.amount_minor, payload.TransactionDate || now, now).run()
         }
+      } else {
+        // Verification failed or transaction not completed
+        await db.prepare(
+          `UPDATE megapay_transactions SET status = ?, result_code = ?, result_desc = ?, webhook_received_at = ?, updated_at = ? WHERE id = ?`
+        ).bind(verification.status, verification.resultCode, verification.resultDesc, now, now, tx.id).run()
       }
     }
 
@@ -389,21 +392,24 @@ export function createPublicMegaPayRoutes() {
     if (tx) {
       if (tx.status === 'completed') return c.json({ ok: true }, 200)
 
-      const isSuccess = String(payload.ResponseCode) === '0'
-      const status = isSuccess ? 'completed' : 'failed'
+      // Server-side verification: call MegaPay API to confirm transaction status
+      const verification = await megapayService.verifyTransactionViaApi(db, tx)
 
-      await db.prepare(
-        `UPDATE megapay_transactions SET status = ?, transaction_id = ?, transaction_receipt = COALESCE(?, transaction_receipt), result_code = ?, result_desc = ?, webhook_received_at = ?, updated_at = ? WHERE id = ?`
-      ).bind(status, payload.TransactionID || tx.transaction_id, payload.TransactionReceipt, String(payload.ResponseCode), payload.ResponseDescription, now, now, tx.id).run()
+      if (verification.verified) {
+        const receipt = verification.transactionReceipt || payload.TransactionReceipt
+        await db.prepare(
+          `UPDATE megapay_transactions SET status = 'completed', transaction_id = ?, transaction_receipt = COALESCE(?, transaction_receipt), result_code = ?, result_desc = ?, webhook_received_at = ?, verified_at = ?, updated_at = ? WHERE id = ?`
+        ).bind(verification.transactionId || tx.transaction_id, receipt, verification.resultCode || String(payload.ResponseCode), verification.resultDesc || payload.ResponseDescription, now, now, now, tx.id).run()
 
-      if (isSuccess && payload.TransactionReceipt) {
-        const paidAmount = Number(payload.TransactionAmount)
-        const expectedAmount = tx.amount_minor / 100
-        if (Math.abs(paidAmount - expectedAmount) < 0.01) {
+        if (receipt) {
           await db.prepare(
             `INSERT OR IGNORE INTO payment_receipts (id, transaction_id, receipt_number, amount_minor, currency, paid_at, created_at) VALUES (?, ?, ?, ?, 'KES', ?, ?)`
-          ).bind(crypto.randomUUID(), tx.id, payload.TransactionReceipt, tx.amount_minor, payload.TransactionDate || now, now).run()
+          ).bind(crypto.randomUUID(), tx.id, receipt, tx.amount_minor, payload.TransactionDate || now, now).run()
         }
+      } else {
+        await db.prepare(
+          `UPDATE megapay_transactions SET status = ?, result_code = ?, result_desc = ?, webhook_received_at = ?, updated_at = ? WHERE id = ?`
+        ).bind(verification.status, verification.resultCode, verification.resultDesc, now, now, tx.id).run()
       }
     }
 

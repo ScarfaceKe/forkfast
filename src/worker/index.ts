@@ -11,6 +11,7 @@ import { applySecurityHeaders } from '../server/http/security'
 import { createAdminRoutes } from '../server/routes/admin'
 import { createPublicPurchaseRoutes, createMpesaCallbackRoutes } from '../server/routes/purchase'
 import { createPublicCustomerRoutes } from '../server/routes/customers'
+import { createPublicMegaPayRoutes } from '../server/routes/megapay'
 import { emailWebhookRoutes, unsubscribeRoutes } from '../server/routes/email-public'
 import { internalRoutes } from '../server/routes/internal'
 import { default as whatsappBridgeRoutes } from '../server/routes/whatsapp-bridge'
@@ -160,6 +161,7 @@ app.route('/api/internal/email/events', emailWebhookRoutes)
 app.route('/api/internal/whatsapp/events', whatsappBridgeRoutes)
 app.route('/api/internal', internalRoutes)
 app.route('/api/public/customers', createPublicCustomerRoutes())
+app.route('/api/public/megapay', createPublicMegaPayRoutes())
 app.route('/api/public', createPublicPurchaseRoutes())
 app.route('/api/internal', createMpesaCallbackRoutes())
 app.route('/api/email/unsubscribe', unsubscribeRoutes)

@@ -1374,4 +1374,83 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  {
+    version: 13,
+    name: 'megapay_multi_tenant',
+    statements: [
+      // --- Merchant payment connections (MegaPay accounts) ------------------
+      `CREATE TABLE IF NOT EXISTS merchant_payment_connections (
+        id TEXT PRIMARY KEY,
+        tenant_type TEXT NOT NULL CHECK (tenant_type IN ('platform', 'restaurant')),
+        tenant_id TEXT NOT NULL,
+        megapay_email TEXT NOT NULL,
+        encrypted_api_key TEXT NOT NULL,
+        account_label TEXT,
+        linked_destination TEXT,
+        connection_status TEXT NOT NULL DEFAULT 'disconnected' CHECK (connection_status IN ('disconnected', 'connected', 'verified', 'failed')),
+        verification_status TEXT NOT NULL DEFAULT 'unverified' CHECK (verification_status IN ('unverified', 'verified', 'failed')),
+        connected_at TEXT,
+        last_test_at TEXT,
+        last_test_result TEXT,
+        last_payment_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS merchant_conn_tenant ON merchant_payment_connections (tenant_type, tenant_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS merchant_conn_tenant_unique ON merchant_payment_connections (tenant_type, tenant_id)`,
+
+      // --- Payment connection audit log -------------------------------------
+      `CREATE TABLE IF NOT EXISTS merchant_connection_audit (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES merchant_payment_connections (id) ON DELETE CASCADE,
+        action TEXT NOT NULL,
+        actor_type TEXT NOT NULL,
+        actor_id TEXT,
+        detail TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS merchant_audit_conn ON merchant_connection_audit (connection_id, created_at DESC)`,
+
+      // --- MegaPay transactions --------------------------------------------
+      `CREATE TABLE IF NOT EXISTS megapay_transactions (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES merchant_payment_connections (id),
+        owner_type TEXT NOT NULL CHECK (owner_type IN ('platform', 'restaurant')),
+        owner_id TEXT NOT NULL,
+        order_type TEXT NOT NULL CHECK (order_type IN ('website_purchase', 'subscription', 'food_order', 'other')),
+        order_id TEXT,
+        reference TEXT NOT NULL UNIQUE,
+        transaction_request_id TEXT,
+        transaction_id TEXT,
+        transaction_receipt TEXT,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        msisdn TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'failed', 'cancelled', 'expired')),
+        result_code TEXT,
+        result_desc TEXT,
+        verified_at TEXT,
+        webhook_received_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS megapay_tx_connection ON megapay_transactions (connection_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS megapay_tx_owner ON megapay_transactions (owner_type, owner_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS megapay_tx_reference ON megapay_transactions (reference)`,
+      `CREATE INDEX IF NOT EXISTS megapay_tx_request_id ON megapay_transactions (transaction_request_id)`,
+
+      // --- Payment receipts -------------------------------------------------
+      `CREATE TABLE IF NOT EXISTS payment_receipts (
+        id TEXT PRIMARY KEY,
+        transaction_id TEXT NOT NULL REFERENCES megapay_transactions (id) ON DELETE CASCADE,
+        receipt_number TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        paid_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS payment_receipts_tx ON payment_receipts (transaction_id)`,
+    ],
+  },
+
 ]

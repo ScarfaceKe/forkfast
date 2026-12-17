@@ -21,6 +21,7 @@ import { createWhatsAppRoutes } from './whatsapp'
 import { createDemoRoutes } from './demo'
 import { createPurchaseRoutes } from './purchase'
 import { createCustomerRoutes } from './customers'
+import { createAdminMegaPayRoutes } from './megapay'
 import { createLeadRoutes } from './leads'
 import { createResearchRoutes } from './research'
 import { createIntelligenceRoutes } from './intelligence'
@@ -312,6 +313,7 @@ routes.route('/whatsapp', createWhatsAppRoutes())
 routes.route('/demo', createDemoRoutes())
 routes.route('/purchase', createPurchaseRoutes())
 routes.route('/customers', createCustomerRoutes())
+routes.route('/megapay', createAdminMegaPayRoutes())
 
 routes.all('*', () => {
   throw new ApiError(404, 'not_found', 'Unknown admin endpoint.')

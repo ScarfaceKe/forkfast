@@ -12,6 +12,14 @@ import type { Env } from '../env'
 export function createCustomerRoutes() {
   const routes = new Hono<AdminEnv>()
 
+  // List websites (must come before /:id)
+  routes.get('/websites', async (c) => {
+    const db = requireDb(c.env)
+    const status = c.req.query('status')
+    const websites = await customerRepo.listWebsites(db, { status: status || undefined, limit: 100 })
+    return jsonOk({ websites })
+  })
+
   // List customers
   routes.get('/', async (c) => {
     const db = requireDb(c.env)
@@ -30,14 +38,6 @@ export function createCustomerRoutes() {
     if (!customer) throw new ApiError(404, 'not_found', 'Customer not found.')
     const websites = await customerRepo.getWebsitesByCustomer(db, customer.id)
     return jsonOk({ customer, websites })
-  })
-
-  // List websites
-  routes.get('/websites', async (c) => {
-    const db = requireDb(c.env)
-    const status = c.req.query('status')
-    const websites = await customerRepo.listWebsites(db, { status: status || undefined, limit: 100 })
-    return jsonOk({ websites })
   })
 
   // Get website detail
@@ -282,7 +282,7 @@ export function createPublicCustomerRoutes() {
     await enqueueJob(db, {
       type: 'website.provision',
       payload: { websiteId: website.id, customerId: customer.id },
-      idempotencyKey: `website.provision:${website.id}`,
+      idempotencyKey: `website.provision:${website.id}:${Date.now()}`,
       priority: 50,
     })
 

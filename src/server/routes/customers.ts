@@ -50,7 +50,15 @@ export function createCustomerRoutes() {
     const approvals = await customerRepo.getApprovals(db, website.id)
     const statusHistory = await customerRepo.getStatusHistory(db, website.id)
     const subscription = await customerRepo.getSubscriptionByWebsite(db, website.id)
-    return jsonOk({ website, onboarding, qualityCheck, approvals, statusHistory, subscription })
+    // Fetch lead category for category-specific onboarding
+    let leadCategory: string | null = null
+    let leadSubcategory: string | null = null
+    if (website.leadId) {
+      const lead = await db.prepare('SELECT category, subcategory FROM leads WHERE id = ?').bind(website.leadId).first<{ category: string | null; subcategory: string | null }>()
+      leadCategory = lead?.category ?? null
+      leadSubcategory = lead?.subcategory ?? null
+    }
+    return jsonOk({ website, onboarding, qualityCheck, approvals, statusHistory, subscription, leadCategory, leadSubcategory })
   })
 
   // Update website status (admin)
@@ -198,7 +206,12 @@ export function createPublicCustomerRoutes() {
     if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
     const onboarding = await customerRepo.getOnboarding(db, website.id)
     const qualityCheck = await customerRepo.latestQualityCheck(db, website.id)
-    return jsonOk({ website, onboarding, qualityCheck })
+    let leadCategory: string | null = null
+    if (website.leadId) {
+      const lead = await db.prepare('SELECT category, subcategory FROM leads WHERE id = ?').bind(website.leadId).first<{ category: string | null; subcategory: string | null }>()
+      leadCategory = lead?.category ?? null
+    }
+    return jsonOk({ website, onboarding, qualityCheck, leadCategory })
   })
 
   // Get onboarding data

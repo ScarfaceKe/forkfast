@@ -8,6 +8,7 @@ export function CustomerPortal() {
   const [websites, setWebsites] = useState<any[]>([])
   const [selectedWebsite, setSelectedWebsite] = useState<any>(null)
   const [onboarding, setOnboarding] = useState<any>(null)
+  const [leadCategory, setLeadCategory] = useState<string | null>(null)
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPhone, setLoginPhone] = useState('')
   const [error, setError] = useState('')
@@ -56,6 +57,7 @@ export function CustomerPortal() {
       if (!res.ok) throw new Error(data.error?.message || 'Failed')
       setSelectedWebsite(data.data.website)
       setOnboarding(data.data.onboarding)
+      setLeadCategory(data.data.leadCategory ?? null)
     } catch (e: any) {
       setError(e.message)
     }
@@ -63,11 +65,22 @@ export function CustomerPortal() {
 
   async function saveOnboarding(id: string, data: Record<string, unknown>) {
     if (!token) return
+    // Collect category-specific fields into customFields
+    const { businessName, businessDescription, phone, whatsapp, email, location, openingHours, deliveryArrangements, collectionArrangements, paymentPreferences, ...rest } = data
+    const customFields: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(rest)) {
+      if (value) customFields[key] = value
+    }
+    const payload: Record<string, unknown> = {
+      businessName, businessDescription, phone, whatsapp, email, location, openingHours,
+      deliveryArrangements, collectionArrangements, paymentPreferences,
+    }
+    if (Object.keys(customFields).length > 0) payload.customFields = customFields
     try {
       const res = await fetch(`${API}/websites/${id}/onboarding`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(data),
+        body: JSON.stringify(payload),
       })
       const result: any = await res.json()
       if (!res.ok) throw new Error(result.error?.message || 'Save failed')
@@ -141,7 +154,7 @@ export function CustomerPortal() {
             <div className="w-full bg-gray-200 rounded h-2 mb-4">
               <div className="bg-green-600 h-2 rounded" style={{ width: `${onboarding.completionPercent}%` }} />
             </div>
-            <OnboardingForm onboarding={onboarding} onSave={(data) => saveOnboarding(selectedWebsite.id, data)} />
+            <OnboardingForm onboarding={onboarding} leadCategory={leadCategory} onSave={(data) => saveOnboarding(selectedWebsite.id, data)} />
             {onboarding.status !== 'submitted' && (
               <button className="mt-4 bg-blue-600 text-white px-4 py-2 rounded" onClick={() => submitOnboarding(selectedWebsite.id)}>
                 Submit for Configuration
@@ -179,7 +192,7 @@ export function CustomerPortal() {
   )
 }
 
-function OnboardingForm({ onboarding, onSave }: { onboarding: any; onSave: (data: any) => void }) {
+function OnboardingForm({ onboarding, leadCategory, onSave }: { onboarding: any; leadCategory: string | null; onSave: (data: any) => void }) {
   const [form, setForm] = useState({
     businessName: onboarding.businessName || '',
     businessDescription: onboarding.businessDescription || '',
@@ -205,6 +218,45 @@ function OnboardingForm({ onboarding, onSave }: { onboarding: any; onSave: (data
       <input className="w-full border p-2 rounded" placeholder="Delivery Arrangements" value={form.deliveryArrangements} onChange={e => setForm({ ...form, deliveryArrangements: e.target.value })} />
       <input className="w-full border p-2 rounded" placeholder="Collection Arrangements" value={form.collectionArrangements} onChange={e => setForm({ ...form, collectionArrangements: e.target.value })} />
       <input className="w-full border p-2 rounded" placeholder="Payment Preferences" value={form.paymentPreferences} onChange={e => setForm({ ...form, paymentPreferences: e.target.value })} />
+
+      {leadCategory === 'cake_shop' || leadCategory === 'cake_studio' || leadCategory === 'wedding_cakes' || leadCategory === 'birthday_cakes' ? (
+        <div className="border-t pt-3 mt-3">
+          <h3 className="font-semibold mb-2">Cake Options</h3>
+          <input className="w-full border p-2 rounded mb-2" placeholder="Available sizes (e.g. 1kg, 2kg, 3kg)" value={(form as any).cakeSizes || ''} onChange={e => setForm({ ...form, cakeSizes: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Available flavours (e.g. Vanilla, Chocolate, Red Velvet)" value={(form as any).cakeFlavours || ''} onChange={e => setForm({ ...form, cakeFlavours: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Tiers available (e.g. 1-tier, 2-tier, 3-tier)" value={(form as any).cakeTiers || ''} onChange={e => setForm({ ...form, cakeTiers: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Decoration options" value={(form as any).cakeDecoration || ''} onChange={e => setForm({ ...form, cakeDecoration: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Lead time (e.g. 3 days advance order)" value={(form as any).cakeLeadTime || ''} onChange={e => setForm({ ...form, cakeLeadTime: e.target.value } as any)} />
+        </div>
+      ) : null}
+
+      {leadCategory === 'pizza_restaurant' ? (
+        <div className="border-t pt-3 mt-3">
+          <h3 className="font-semibold mb-2">Pizza Options</h3>
+          <input className="w-full border p-2 rounded mb-2" placeholder="Available sizes (e.g. Small, Medium, Large, XL)" value={(form as any).pizzaSizes || ''} onChange={e => setForm({ ...form, pizzaSizes: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Available toppings" value={(form as any).pizzaToppings || ''} onChange={e => setForm({ ...form, pizzaToppings: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Crust options (e.g. Thin, Thick, Stuffed)" value={(form as any).pizzaCrusts || ''} onChange={e => setForm({ ...form, pizzaCrusts: e.target.value } as any)} />
+        </div>
+      ) : null}
+
+      {leadCategory === 'shawarma' ? (
+        <div className="border-t pt-3 mt-3">
+          <h3 className="font-semibold mb-2">Shawarma Options</h3>
+          <input className="w-full border p-2 rounded mb-2" placeholder="Protein options (e.g. Chicken, Beef, Mixed)" value={(form as any).shawarmaProteins || ''} onChange={e => setForm({ ...form, shawarmaProteins: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Meal combinations (e.g. Shawarma + Chips + Drink)" value={(form as any).shawarmaCombos || ''} onChange={e => setForm({ ...form, shawarmaCombos: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Sauce options" value={(form as any).shawarmaSauces || ''} onChange={e => setForm({ ...form, shawarmaSauces: e.target.value } as any)} />
+        </div>
+      ) : null}
+
+      {leadCategory === 'bakery' || leadCategory === 'bread' ? (
+        <div className="border-t pt-3 mt-3">
+          <h3 className="font-semibold mb-2">Bakery Options</h3>
+          <input className="w-full border p-2 rounded mb-2" placeholder="Bread types (e.g. White, Brown, Whole wheat)" value={(form as any).breadTypes || ''} onChange={e => setForm({ ...form, breadTypes: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Pastry types" value={(form as any).pastryTypes || ''} onChange={e => setForm({ ...form, pastryTypes: e.target.value } as any)} />
+          <input className="w-full border p-2 rounded mb-2" placeholder="Bulk order minimums" value={(form as any).bulkMinimums || ''} onChange={e => setForm({ ...form, bulkMinimums: e.target.value } as any)} />
+        </div>
+      ) : null}
+
       <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={() => onSave(form)}>
         Save Progress
       </button>

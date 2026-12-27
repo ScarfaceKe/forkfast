@@ -1555,7 +1555,7 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE website_pricing ADD COLUMN domain_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN third_party_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN lifetime_price_minor INTEGER NOT NULL DEFAULT 3000000`,
-      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 300000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
+      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 500000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
 
       // --- Price change audit ----------------------------------------------
       `CREATE TABLE IF NOT EXISTS pricing_audit (
@@ -1567,6 +1567,17 @@ export const MIGRATIONS: Migration[] = [
         changed_at TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS pricing_audit_field ON pricing_audit (field_name, changed_at DESC)`,
+    ],
+  },
+
+  {
+    version: 15,
+    name: 'default_maintenance_fee',
+    statements: [
+      // The first migration inserted the pricing row with a zero monthly fee.
+      // Set the default monthly fee to KSh 5,000 only when an administrator
+      // has never edited the row, so deliberate custom values are kept.
+      `UPDATE website_pricing SET maintenance_monthly_minor = 500000, updated_at = datetime('now') WHERE id = 'default' AND maintenance_monthly_minor = 0 AND updated_by IS NULL`,
     ],
   },
 

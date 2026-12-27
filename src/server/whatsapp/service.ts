@@ -382,7 +382,7 @@ export async function updateMessageStatus(db: D1Database, providerMessageId: str
   await repo.updateMessageFields(db, message.id, patch as any)
 }
 
-export async function updateConnectionFromService(db: D1Database, payload: { status: WhatsAppConnectionStatus; phoneNumber?: string | null; displayName?: string | null; qrCode?: string | null; qrExpiresAt?: string | null; lastError?: string | null; reconnectAttempts?: number; lastConnectedAt?: string | null }): Promise<void> {
+export async function updateConnectionFromService(db: D1Database, payload: { status: WhatsAppConnectionStatus; phoneNumber?: string | null; displayName?: string | null; qrCode?: string | null; qrExpiresAt?: string | null; lastError?: string | null; reconnectAttempts?: number; lastConnectedAt?: string | null; serviceUrl?: string | null }): Promise<void> {
   await repo.updateConnection(db, {
     status: payload.status,
     phoneNumber: payload.phoneNumber ?? undefined,
@@ -392,6 +392,7 @@ export async function updateConnectionFromService(db: D1Database, payload: { sta
     lastError: payload.lastError ?? undefined,
     reconnectAttempts: payload.reconnectAttempts ?? undefined,
     lastConnectedAt: payload.lastConnectedAt ?? undefined,
+    serviceUrl: payload.serviceUrl ?? undefined,
   })
 }
 

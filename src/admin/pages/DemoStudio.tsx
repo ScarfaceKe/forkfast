@@ -33,6 +33,7 @@ export function DemoStudioPage({ canWrite }: { canWrite: boolean }) {
   const [usage, setUsage] = useState<Usage | null>(null)
   const [selected, setSelected] = useState<Preview | null>(null)
   const [leadId, setLeadId] = useState('')
+  const [category, setCategory] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [q, setQ] = useState('')
@@ -50,7 +51,7 @@ export function DemoStudioPage({ canWrite }: { canWrite: boolean }) {
 
   const generate = async () => {
     if (!leadId) return
-    await adminPost('/api/admin/demo/generate', { leadId, regenerate: false })
+    await adminPost('/api/admin/demo/generate', { leadId, regenerate: false, ...(category ? { category } : {}) })
     setLeadId('')
     load()
   }
@@ -104,6 +105,20 @@ export function DemoStudioPage({ canWrite }: { canWrite: boolean }) {
         {canWrite && (
           <div className="flex gap-2">
             <input className="border px-2 py-1" placeholder="Lead ID" value={leadId} onChange={(e) => setLeadId(e.target.value)} />
+            <select className="border px-2 py-1" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">Category from lead</option>
+              <option value="burger">Burger</option>
+              <option value="pizza">Pizza</option>
+              <option value="chicken">Chicken</option>
+              <option value="shawarma">Shawarma</option>
+              <option value="nyama-choma">Nyama choma</option>
+              <option value="fish">Fish / seafood</option>
+              <option value="bakery">Bakery</option>
+              <option value="cake-studio">Cake studio</option>
+              <option value="pastry">Pastry</option>
+              <option value="cafe">Cafe</option>
+              <option value="restaurant">Restaurant</option>
+            </select>
             <button onClick={generate} className="px-3 py-1 border rounded">Generate</button>
           </div>
         )}
@@ -129,6 +144,7 @@ export function DemoStudioPage({ canWrite }: { canWrite: boolean }) {
             <option value="chicken">Chicken</option>
             <option value="shawarma">Shawarma</option>
             <option value="nyama-choma">Nyama choma</option>
+            <option value="fish">Fish / seafood</option>
             <option value="bakery">Bakery</option>
             <option value="cake-studio">Cake studio</option>
             <option value="pastry">Pastry</option>

@@ -154,6 +154,28 @@ different business or branch.
 (JPG, PNG, WebP, PDF only), keyed by a random object name and served only
 through the authenticated endpoint with `no-store`. No public bucket URL exists.
 
+### Demo Studio categories
+
+**`/admin/demo`** builds a preview website for a lead. The category sets the
+starting menu and the colours. You can pick the category in Demo Studio or let
+it come from the lead. Menus are starting content and can be edited per preview.
+The Burger theme is locked to deep green + gold. All other categories can use
+any theme, but start with the one shown here.
+
+| Category | Default theme (primary / accent) | Menu items |
+| --- | --- | --- |
+| Burger (`burger`) | Deep Green + Golden Yellow (`#1f6f43` / `#f4c430`), locked | Classic Beef Burger, Chicken Burger, Fries, Soda |
+| Pizza (`pizza`) | Deep Red + Warm Gold (`#8b1a1a` / `#d4a017`) | Margherita (Medium), Pepperoni (Large), Garlic Bread |
+| Chicken / fast food (`chicken`) | Charcoal + Flame Orange (`#2b2b2b` / `#ff6a00`) | Chicken Combo, Chicken Pieces (4), Fries |
+| Shawarma (`shawarma`) | Navy + Amber (`#1e3a5f` / `#f59e0b`) | Chicken Shawarma, Beef Shawarma, Fries |
+| Nyama choma / BBQ (`nyama-choma`) | Charcoal + Flame Orange (`#2b2b2b` / `#ff6a00`) | Nyama Choma (500g), Chips, Soda |
+| Fish / seafood (`fish`) | Deep Teal + Citrus (`#0f5e5e` / `#f5b700`) | Fried Tilapia, Grilled Fish, Fish Fingers |
+| Restaurant / takeaway (`restaurant`) | Deep Teal + Citrus (`#0f5e5e` / `#f5b700`) | House Special, Rice and Stew, Soda |
+| Bakery (`bakery`) | Chocolate + Sand (`#5a3825` / `#d9c2a3`) | Fresh Bread, Pastry, Cake Slice |
+| Cake studio (`cake-studio`) | Chocolate + Sand (`#5a3825` / `#d9c2a3`) | Birthday Cake (1kg), Wedding Cake (tiered) |
+| Pastry / cupcake / doughnut (`pastry`) | Chocolate + Sand (`#5a3825` / `#d9c2a3`) | Cupcake, Doughnut, Pastry Box |
+| Café / dessert (`cafe`) | Deep Teal + Citrus (`#0f5e5e` / `#f5b700`) | Coffee, Tea, Snack, Dessert |
+
 ### AI research and sales intelligence (Stage 4)
 
 Research is deliberate: a lead is never researched automatically. Open a lead

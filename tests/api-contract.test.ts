@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { runMigrations } from '../src/server/db/migrator'
+import { MIGRATIONS } from '../src/server/db/migrations'
 import worker from '../src/worker'
 import { createTestEnv, executionContext, jsonRequest, stubAssets, type TestEnv } from './helpers'
 
@@ -106,7 +107,7 @@ describe('database health', () => {
     expect(afterBody.ok).toBe(true)
     expect(afterBody.db.migrations.pending).toBe(0)
     expect(afterBody.db.migrations.drifted).toBe(0)
-    expect(afterBody.db.migrations.latest).toBe(10)
+    expect(afterBody.db.migrations.latest).toBe(Math.max(...MIGRATIONS.map((m) => m.version)))
   })
 })
 

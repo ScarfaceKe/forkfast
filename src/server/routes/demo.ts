@@ -38,7 +38,11 @@ export function createDemoRoutes(): Hono<AdminEnv> {
     const admin = c.get('admin')
     const body = await readJson(c.req)
     const leadId = String(body.leadId ?? '')
-    const preview = await service.generatePreview(db, admin.id, leadId, { regenerate: Boolean(body.regenerate), theme: body.theme as any })
+    const preview = await service.generatePreview(db, admin.id, leadId, {
+      regenerate: Boolean(body.regenerate),
+      theme: body.theme as any,
+      category: typeof body.category === 'string' && body.category ? (body.category as any) : undefined,
+    })
     await recordAudit(db, { action: 'demo.generated', actor: { id: admin.id, email: admin.email }, entityType: 'demo_preview', entityId: preview.id, metadata: { leadId }, request: c.req.raw })
     return jsonOk({ preview }, { status: 201 })
   })

@@ -28,12 +28,21 @@ async function seedLead() {
 }
 
 describe('purchase flow', () => {
+  it('defaults a fresh database to KSh 5,000 setup and KSh 5,000 monthly', async () => {
+    const pricing = await purchaseRepo.getPricing(context.env.DB!)
+    expect(pricing.standardPriceMinor).toBe(500000)
+    expect(pricing.setupFeeMinor).toBe(500000)
+    expect(pricing.maintenanceMonthlyMinor).toBe(500000)
+  })
+
   it('requires pricing to be configured', async () => {
     const db = context.env.DB!
     const leadId = await seedLead()
     const preview = await generatePreview(db, 'admin', leadId)
     await approvePreview(db, 'admin', preview.id)
+    await purchaseRepo.updatePricing(db, { active: false }, 'admin')
     await expect(startCheckout(context.env, db, preview.id, { customerName: 'Jane', customerPhone: '254712345678', themeKey: 'navy-amber' })).rejects.toThrow()
+    await purchaseRepo.updatePricing(db, { active: true }, 'admin')
   })
 
   it('completes a test checkout and marks preview purchased', async () => {

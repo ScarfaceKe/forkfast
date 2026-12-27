@@ -8,9 +8,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  // R2 is not enabled on this account yet. The code treats FILES as optional
-  // (attachments return 503 without it). Re-add this binding after enabling R2:
-  // "r2_buckets": [{ "binding": "FILES", "bucket_name": "forkfast-lead-attachments" }],
+  // Private R2 bucket for lead and customer attachments. Never served as a public URL.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "forkfast-lead-attachments" }],
   "d1_databases": [
     {
       "binding": "DB",

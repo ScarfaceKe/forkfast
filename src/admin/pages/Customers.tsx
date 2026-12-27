@@ -37,6 +37,16 @@ export function Customers() {
     setSelectedWebsite(null)
   }
 
+  async function verifyDomain(id: string, verified: boolean) {
+    await fetch(`/api/admin/customers/websites/${id}/domain/verify`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verified }),
+    })
+    await loadDetail(id)
+  }
+
   if (loading) return <div className="p-6">Loading...</div>
 
   return (
@@ -95,6 +105,9 @@ export function Customers() {
           <p><strong>Business:</strong> {detail.website.businessName}</p>
           <p><strong>Status:</strong> {detail.website.status}</p>
           <p><strong>Production URL:</strong> {detail.website.productionUrl || 'Not set'}</p>
+          <p><strong>Custom domain:</strong> {detail.website.customDomain || 'None'}</p>
+          <p><strong>Domain status:</strong> {detail.website.domainStatus || 'not_configured'}</p>
+          <p><strong>SSL status:</strong> {detail.website.sslStatus || 'not_configured'}</p>
           {detail.onboarding && <p><strong>Onboarding:</strong> {detail.onboarding.completionPercent}% complete</p>}
           {detail.qualityCheck && (
             <div className="mt-2">
@@ -108,6 +121,12 @@ export function Customers() {
           )}
           <div className="mt-4 space-x-2">
             <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" onClick={() => runQualityCheck(selectedWebsite)}>Run Quality Check</button>
+            {detail.website.customDomain && detail.website.domainStatus === 'pending' && (
+              <>
+                <button className="bg-green-600 text-white px-3 py-1 rounded text-sm" onClick={() => verifyDomain(selectedWebsite, true)}>Verify Domain</button>
+                <button className="bg-red-600 text-white px-3 py-1 rounded text-sm" onClick={() => verifyDomain(selectedWebsite, false)}>Mark Domain Failed</button>
+              </>
+            )}
             <button className="bg-gray-600 text-white px-3 py-1 rounded text-sm" onClick={() => setSelectedWebsite(null)}>Close</button>
           </div>
         </div>

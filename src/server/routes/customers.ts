@@ -174,9 +174,18 @@ export function createCustomerRoutes() {
       approved: true,
       approvedBy: admin.id,
     })
-    // Set production URL
-    const productionUrl = `https://${website.subdomain}.forkfast.app`
-    await customerRepo.updateWebsite(db, website.id, { productionUrl, status: 'live' })
+    // A custom domain is optional. Use it only when it has been verified;
+    // otherwise the site stays on the assigned subdomain and still goes live.
+    const productionUrl =
+      website.customDomain && (website.domainStatus === 'verified' || website.domainStatus === 'active')
+        ? `https://${website.customDomain}`
+        : `https://${website.subdomain}.forkfast.app`
+    await customerRepo.updateWebsite(db, website.id, {
+      productionUrl,
+      status: 'live',
+      domainStatus: website.customDomain && (website.domainStatus === 'verified' || website.domainStatus === 'active') ? 'active' : website.domainStatus,
+      sslStatus: website.customDomain && (website.domainStatus === 'verified' || website.domainStatus === 'active') ? 'active' : website.sslStatus,
+    })
     await customerRepo.updateWebsiteStatus(db, website.id, 'live', 'Admin approved launch', admin.id)
     await recordAudit(db, {
       action: 'customer.website_launched',
@@ -187,6 +196,36 @@ export function createCustomerRoutes() {
       request: c.req.raw,
     })
     return jsonOk({ ok: true, productionUrl })
+  })
+
+  // Admin marks a requested custom domain as verified/active or failed.
+  routes.post('/websites/:id/domain/verify', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const website = await customerRepo.getWebsite(db, c.req.param('id'))
+    if (!website) throw new ApiError(404, 'not_found', 'Website not found.')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    const verified = body?.verified === true
+    if (verified) {
+      await customerRepo.updateWebsite(db, website.id, {
+        domainStatus: 'verified',
+        sslStatus: 'pending',
+      })
+    } else {
+      await customerRepo.updateWebsite(db, website.id, {
+        domainStatus: 'failed',
+        sslStatus: 'failed',
+      })
+    }
+    await recordAudit(db, {
+      action: 'customer.website_domain_verified',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'customer_website',
+      entityId: website.id,
+      metadata: { verified },
+      request: c.req.raw,
+    })
+    return jsonOk({ ok: true })
   })
 
   // Retry provisioning
@@ -588,6 +627,41 @@ export function createPublicCustomerRoutes() {
     })
 
     return jsonOk({ ok: true })
+  })
+
+  // Customer requests an optional custom domain. A subdomain is always
+  // available, so this is never required to publish or use the site.
+  routes.put('/websites/:id/domain', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    const website = await customerRepo.getWebsite(db, c.req.param('id'))
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const raw = typeof body.customDomain === 'string' ? body.customDomain.trim().toLowerCase() : ''
+    if (raw === '') {
+      await customerRepo.updateWebsite(db, website.id, {
+        customDomain: null,
+        domainStatus: 'not_configured',
+        sslStatus: 'not_configured',
+      } as any)
+    } else {
+      const domain = raw.replace(/^https?:\/\//, '').replace(/\/$/, '')
+      if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+        throw new ApiError(422, 'validation_failed', 'Enter a valid domain name, for example yourbusiness.co.ke.')
+      }
+      await customerRepo.updateWebsite(db, website.id, {
+        customDomain: domain,
+        domainStatus: 'pending',
+        sslStatus: 'pending',
+      })
+    }
+    const updated = await customerRepo.getWebsite(db, website.id)
+    return jsonOk({ website: updated })
   })
 
   // Customer approve website

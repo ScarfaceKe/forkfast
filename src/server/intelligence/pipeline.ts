@@ -1,7 +1,7 @@
 // Automatic preview and sales pipeline. Runs inside the research worker after a
 // qualified business profile is saved. It never sends a message: drafts are
 // prepared with permission checks and stay awaiting human approval.
-import { DEMO_CATEGORIES, CATEGORY_PRODUCTS, recommendedTheme, isLockedTheme, type DemoCategoryKey, type DemoContent, type DemoProduct } from '../../shared/demo'
+import { DEMO_CATEGORIES, CATEGORY_PRODUCTS, DEMO_STYLE_THEME, type DemoCategoryKey, type DemoContent, type DemoProduct } from '../../shared/demo'
 import type { LeadDetail } from '../../shared/leads'
 import type { BusinessProfileDto } from '../../shared/intelligence'
 import { recordAudit } from '../audit/log'
@@ -99,8 +99,8 @@ export async function runAutoPreviewPipeline(
   if (!settings.autoPreviewEnabled) return null
 
   const { category, content } = buildPreviewContent(lead, profile)
-  let theme = recommendedTheme(category)
-  if (isLockedTheme(category)) theme = 'deep-green-gold'
+  // Every category preview uses the main Forkfast burger site style.
+  const theme = DEMO_STYLE_THEME
 
   const existing = await demoRepo.previewsForLead(db, lead.id)
   const approved = existing.find((preview) => ['approved', 'shared'].includes(preview.status) || preview.purchased_at)

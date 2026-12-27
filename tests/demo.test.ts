@@ -30,9 +30,16 @@ describe('demo studio', () => {
     const leadId = await seedLead('pizza')
     const preview = await generatePreview(db, 'admin', leadId)
     expect(preview.category).toBe('pizza')
-    expect(preview.theme).toBe('deep-red-gold')
+    expect(preview.theme).toBe('deep-green-gold')
     const content = JSON.parse(preview.content)
     expect(content.products.length).toBeGreaterThan(0)
+  })
+
+  it('keeps an explicit colour theme choice', async () => {
+    const db = context.env.DB!
+    const leadId = await seedLead('fish')
+    const preview = await generatePreview(db, 'admin', leadId, { theme: 'navy-amber' })
+    expect(preview.theme).toBe('navy-amber')
   })
 
   it('locks burger theme to deep-green-gold', async () => {

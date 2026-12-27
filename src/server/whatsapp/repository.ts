@@ -184,9 +184,10 @@ export async function updateConnection(db: D1Database, patch: Partial<{
     serviceUrl: 'service_url',
   }
   for (const [key, column] of Object.entries(columns)) {
-    if (key in patch) {
+    const value = (patch as Record<string, unknown>)[key]
+    if (value !== undefined) {
       sets.push(`${column} = ?`)
-      params.push((patch as Record<string, unknown>)[key])
+      params.push(value)
     }
   }
   if (!sets.length) return

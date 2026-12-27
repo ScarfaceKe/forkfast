@@ -6,6 +6,7 @@ import { ApiError, handleApiError } from '../http/errors'
 import * as purchaseService from '../purchase/service'
 import * as repo from '../purchase/repository'
 import * as demoRepo from '../demo/repository'
+import { DEMO_THEMES } from '../../shared/demo'
 import type { Env } from '../env'
 
 export function createPurchaseRoutes() {
@@ -66,8 +67,13 @@ export function createPublicPurchaseRoutes() {
     if (!preview) throw new ApiError(404, 'not_found', 'Preview not found.')
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
     const themeKey = typeof body?.themeKey === 'string' ? body.themeKey : ''
+    if (!DEMO_THEMES.some((theme) => theme.key === themeKey)) {
+      throw new ApiError(422, 'validation_failed', 'That colour theme does not exist.')
+    }
+    // Save the choice on the preview so it stays after a reload and reaches checkout.
+    await demoRepo.updatePreview(db, previewId, { theme: themeKey })
     await repo.recordEvent(db, previewId, 'theme_selected', themeKey, {}, c.req.header('cf-connecting-ip') ?? null, c.req.header('user-agent') ?? null)
-    return jsonOk({ ok: true })
+    return jsonOk({ ok: true, themeKey })
   })
   routes.post('/demo/:previewId/events', async (c) => {
     const db = requireDb(c.env)

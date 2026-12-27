@@ -42,6 +42,9 @@ whatsappBridgeRoutes.post('/connection', async (c) => {
     lastError: (body.lastError as string | null) ?? null,
     reconnectAttempts: typeof body.reconnectAttempts === 'number' ? body.reconnectAttempts : undefined,
     lastConnectedAt: (body.lastConnectedAt as string | null) ?? null,
+    serviceUrl: typeof body.serviceUrl === 'string' && body.serviceUrl.trim()
+      ? body.serviceUrl.trim()
+      : (c.env.WHATSAPP_SERVICE_URL?.trim() || null),
   })
   return jsonOk({ ok: true, receivedAt: nowIso() })
 })

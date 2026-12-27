@@ -9,6 +9,8 @@ export function CustomerPortal() {
   const [selectedWebsite, setSelectedWebsite] = useState<any>(null)
   const [onboarding, setOnboarding] = useState<any>(null)
   const [leadCategory, setLeadCategory] = useState<string | null>(null)
+  const [domainInput, setDomainInput] = useState('')
+  const [domainMessage, setDomainMessage] = useState('')
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPhone, setLoginPhone] = useState('')
   const [error, setError] = useState('')
@@ -140,6 +142,25 @@ export function CustomerPortal() {
     }
   }
 
+  async function requestDomain(id: string) {
+    if (!token) return
+    setDomainMessage('')
+    try {
+      const res = await fetch(`${API}/websites/${id}/domain`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ customDomain: domainInput }),
+      })
+      const result: any = await res.json()
+      if (!res.ok) throw new Error(result.error?.message || 'Domain request failed')
+      setDomainMessage(domainInput ? 'Custom domain requested. It will be used after verification.' : 'Custom domain cleared. Your site stays on the subdomain.')
+      setDomainInput('')
+      await fetchWebsite(id)
+    } catch (e: any) {
+      setDomainMessage(e.message)
+    }
+  }
+
   async function approveWebsite(id: string) {
     if (!token) return
     try {
@@ -186,6 +207,16 @@ export function CustomerPortal() {
         <h1 className="text-2xl font-bold mb-2">{selectedWebsite.businessName}</h1>
         <p className="text-gray-600 mb-4">Status: <span className="font-semibold">{selectedWebsite.status}</span></p>
         {selectedWebsite.productionUrl && <p className="mb-4">URL: <a href={selectedWebsite.productionUrl} className="text-blue-600" target="_blank">{selectedWebsite.productionUrl}</a></p>}
+        <div className="bg-white p-4 rounded-lg shadow mb-6">
+          <h2 className="text-lg font-semibold mb-2">Domain</h2>
+          <p className="text-sm text-gray-600 mb-2">Your site is always available on <span className="font-mono">https://{selectedWebsite.subdomain}.forkfast.app</span>. A custom domain is optional.</p>
+          <p className="text-sm mb-2">Custom domain: {selectedWebsite.customDomain || 'None'} ({selectedWebsite.domainStatus})</p>
+          <div className="flex gap-2">
+            <input className="flex-1 border p-2 rounded" placeholder="yourbusiness.co.ke (optional)" value={domainInput} onChange={e => setDomainInput(e.target.value)} />
+            <button className="bg-blue-600 text-white px-3 py-2 rounded" onClick={() => requestDomain(selectedWebsite.id)}>Save</button>
+          </div>
+          {domainMessage && <p className="text-sm mt-2 text-gray-600">{domainMessage}</p>}
+        </div>
         {error && <p className="text-red-500 mb-4">{error}</p>}
 
         {onboarding && (

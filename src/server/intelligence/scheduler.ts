@@ -13,7 +13,7 @@ const SCHEDULER_TYPE = 'intelligence.scheduler'
 
 const todayStart = (): string => `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`
 
-export async function ensureSchedulerQueued(db: D1Database): Promise<boolean> {
+export async function ensureSchedulerQueued(db: D1Database, options: { force?: boolean } = {}): Promise<boolean> {
   const settings = await readIntelligenceSettings(db)
   if (!settings.engineEnabled) return false
   const existing = await first<{ id: string }>(
@@ -23,15 +23,18 @@ export async function ensureSchedulerQueued(db: D1Database): Promise<boolean> {
   )
   if (existing) return false
   // Also treat a very recent scheduler job (queued/failed/succeeded) as enough
-  // to avoid a burst of duplicate schedulers from overlapping ticks.
+  // to avoid a burst of duplicate schedulers from overlapping ticks. A resume
+  // must force a new wake-up even when a completed job used the same bucket.
   const bucket = Math.floor(Date.now() / 60_000)
   const key = `intelligence.scheduler:ensure:${bucket}`
-  const recent = await first<{ id: string }>(db, 'SELECT id FROM jobs WHERE idempotency_key = ?', key)
-  if (recent) return false
+  if (!options.force) {
+    const recent = await first<{ id: string }>(db, 'SELECT id FROM jobs WHERE idempotency_key = ?', key)
+    if (recent) return false
+  }
   const result = await enqueueJob(db, {
     type: SCHEDULER_TYPE,
-    payload: { reason: 'ensure' },
-    idempotencyKey: key,
+    payload: { reason: options.force ? 'resume' : 'ensure' },
+    idempotencyKey: options.force ? `${key}:resume:${Date.now()}` : key,
     maxAttempts: 3,
     priority: 10,
     createdBy: 'system',

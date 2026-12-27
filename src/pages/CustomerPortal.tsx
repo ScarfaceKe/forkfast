@@ -206,10 +206,12 @@ export function CustomerPortal() {
         <button className="mb-4 text-blue-600" onClick={() => setSelectedWebsite(null)}>&larr; Back to websites</button>
         <h1 className="text-2xl font-bold mb-2">{selectedWebsite.businessName}</h1>
         <p className="text-gray-600 mb-4">Status: <span className="font-semibold">{selectedWebsite.status}</span></p>
-        {selectedWebsite.productionUrl && <p className="mb-4">URL: <a href={selectedWebsite.productionUrl} className="text-blue-600" target="_blank">{selectedWebsite.productionUrl}</a></p>}
+        {selectedWebsite.status === 'live' && selectedWebsite.subdomain && <p className="mb-2">Live website: <a href={`/site/${selectedWebsite.subdomain}`} className="text-blue-600" target="_blank" rel="noreferrer">Open your website</a></p>}
+        {selectedWebsite.productionUrl && <p className="mb-4">URL: <a href={selectedWebsite.productionUrl} className="text-blue-600" target="_blank" rel="noreferrer">{selectedWebsite.productionUrl}</a></p>}
         <div className="bg-white p-4 rounded-lg shadow mb-6">
           <h2 className="text-lg font-semibold mb-2">Domain</h2>
           <p className="text-sm text-gray-600 mb-2">Your site is always available on <span className="font-mono">https://{selectedWebsite.subdomain}.forkfast.app</span>. A custom domain is optional.</p>
+          {selectedWebsite.subdomain && <p className="text-sm mb-2"><a href={`/site/${selectedWebsite.subdomain}`} className="text-blue-600" target="_blank" rel="noreferrer">Open site link</a></p>}
           <p className="text-sm mb-2">Custom domain: {selectedWebsite.customDomain || 'None'} ({selectedWebsite.domainStatus})</p>
           <div className="flex gap-2">
             <input className="flex-1 border p-2 rounded" placeholder="yourbusiness.co.ke (optional)" value={domainInput} onChange={e => setDomainInput(e.target.value)} />

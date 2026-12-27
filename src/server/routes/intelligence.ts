@@ -109,7 +109,7 @@ export function createIntelligenceRoutes(): Hono<AdminEnv> {
     const settings: IntelligenceSettingsDto = await saveIntelligenceSettings(db, admin.id, body)
     let schedulerStarted = false
     if (settings.engineEnabled && (!before.engineEnabled || (settings.researchEnabled && !before.researchEnabled))) {
-      schedulerStarted = await ensureSchedulerQueued(db)
+      schedulerStarted = await ensureSchedulerQueued(db, { force: !before.engineEnabled })
     }
     await recordAudit(db, {
       action: 'intelligence.settings_updated',

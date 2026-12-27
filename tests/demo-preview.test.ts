@@ -52,6 +52,39 @@ describe('demo preview photos and checkout button', () => {
     expect(html).toContain('Do you want this website for your business?')
   })
 
+  it('supports iPhone, Android, tablet, desktop and large screens', async () => {
+    const db = context.env.DB!
+    const leadId = await seedLead('burger')
+    const preview = await generatePreview(db, 'admin', leadId)
+    const response = await call(new Request(`https://forkfast.example/demo/${preview.id}`))
+    const html = await response.text()
+    // iPhone and Android basics: notch safe areas, no font auto-scaling, no tap delay.
+    expect(html).toContain('viewport-fit=cover')
+    expect(html).toContain('-webkit-text-size-adjust:100%')
+    expect(html).toContain('touch-action:manipulation')
+    expect(html).toContain('env(safe-area-inset-left)')
+    expect(html).toContain('env(safe-area-inset-top)')
+    expect(html).toContain('-webkit-sticky')
+    // Inputs use 16px so iPhone Safari does not zoom the page when typing.
+    expect(html).toContain('font-size:16px;-webkit-appearance:none')
+    expect(html).toContain('id="custPhone" type="tel" inputmode="tel" autocomplete="tel"')
+    expect(html).toContain('id="custEmail" type="email" inputmode="email" autocomplete="email"')
+    // Theme colours use plain hex values, so older iPhone and Android browsers work.
+    expect(html).toMatch(/--forest-2:#[0-9a-f]{6}/)
+    expect(html).toMatch(/--lime-soft:#[0-9a-f]{6}/)
+    expect(html).not.toContain('color-mix(in srgb,var(--forest)')
+    // Phone, landscape phone, tablet, desktop and iMac breakpoints.
+    expect(html).toContain('max-width:800px')
+    expect(html).toContain('max-width:360px')
+    expect(html).toContain('orientation:landscape')
+    expect(html).toContain('min-width:1600px')
+    expect(html).toContain('max-width:1320px')
+    // Fluid headings use valid clamp() math so they scale on phones and large screens.
+    expect(html).toContain('clamp(2.4rem,1.4rem + 4vw,4.6rem)')
+    expect(html).toContain('clamp(1.9rem,1.2rem + 1.8vw,2.6rem)')
+    expect(html).toContain('clamp(1.9rem,1.3rem + 2vw,2.9rem)')
+  })
+
   it('renders pizza photos and the checkout button', async () => {
     const db = context.env.DB!
     const leadId = await seedLead('pizza')

@@ -233,7 +233,7 @@ img{display:block}
 .sparkle{position:absolute;bottom:-4%;left:-2%;width:44px;height:44px;z-index:2;pointer-events:none;animation:spinSlow 14s linear infinite}
 .reveal{opacity:0;transform:translateY(18px);transition:opacity .55s cubic-bezier(.22,1,.36,1),transform .55s cubic-bezier(.22,1,.36,1)}
 .reveal.in{opacity:1;transform:none}
-.section{padding:clamp(44px,6vw,80px) 0}
+.section{padding:clamp(44px,6vw,80px) 0;scroll-margin-top:88px}
 .section-head{text-align:center;margin-bottom:36px}
 .section-head h2{margin:0;font-size:clamp(1.9rem,1.2rem+1.8vw,2.6rem);line-height:1.1;font-weight:600;letter-spacing:-.02em}
 .section-head p{margin:12px auto 0;max-width:560px;color:var(--muted);font-size:16px;line-height:1.6}
@@ -265,7 +265,7 @@ img{display:block}
 .facts div:hover{transform:translateY(-2px);box-shadow:0 10px 30px -14px rgba(18,24,19,.18)}
 .facts dt{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .facts dd{margin:4px 0 0;font-size:15px;line-height:1.45}
-.purchase-band{background:var(--forest);color:#fff;padding:clamp(44px,6vw,80px) 0}
+.purchase-band{background:var(--forest);color:#fff;padding:clamp(44px,6vw,80px) 0;scroll-margin-top:88px}
 .purchase-grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,64px);align-items:center}
 .eyebrow{margin:0;color:var(--sun);font-weight:600;font-size:15px;letter-spacing:.04em;text-transform:uppercase}
 .purchase-copy h2{margin:10px 0 0;font-size:clamp(1.9rem,1.3rem+2vw,2.9rem);line-height:1.1;font-weight:600;letter-spacing:-.02em}
@@ -275,13 +275,14 @@ img{display:block}
 .purchase-card label{display:grid;gap:6px;font-size:14px;font-weight:500}
 input{width:100%;height:46px;padding:0 14px;border:1.5px solid var(--line-strong);border-radius:14px;background:#fff;color:var(--ink);font:inherit;font-size:15px}
 input:focus{outline:3px solid var(--leaf);outline-offset:1px}
-.buy{width:100%;margin-top:4px;height:56px;font-size:16px}
+.buy{width:100%;margin-top:4px;min-height:56px;height:auto;padding:12px 20px;font-size:16px;line-height:1.25}
 .status{min-height:20px;font-size:14px;color:var(--muted)}
 .footer{background:var(--forest-2);color:var(--on-forest-muted);padding:28px 0}
 .footer-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .footer .brand{color:#fff;font-size:18px}
 .footer p{margin:0;font-size:14px}
-@media(max-width:800px){.hero-grid,.about-card,.purchase-grid{grid-template-columns:1fr}.hero-visual{order:-1}.hero-photo{max-width:320px}}
+@media(max-width:800px){.hero-grid,.about-card,.purchase-grid{grid-template-columns:1fr}.hero-visual{order:-1}.hero-photo{max-width:320px}.topbar-inner{height:auto;min-height:72px;padding-top:8px;padding-bottom:8px}.brand{font-size:17px;gap:8px}.mark{width:28px;height:28px}.preview-pill{font-size:11px;padding:5px 10px;white-space:nowrap}.hero-grid{padding-top:28px;padding-bottom:36px}.section{padding:36px 0}.about-card{padding:22px}.theme-card{padding:20px}.theme-swatch{font-size:12px;padding:8px 12px}.swatches{gap:8px}.purchase-card{padding:18px}.footer{padding:22px 0}}
+@media(max-width:360px){.brand{font-size:15px}.preview-pill{font-size:10px;padding:4px 8px}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}.dish:hover{transform:none}.dish:hover .dish-photo img{transform:none}}
 </style></head><body>
 <header class="topbar"><div class="container topbar-inner"><span class="brand">${logoMark}<span>${escapeHtml(row.business_name)}</span></span><span class="preview-pill">Website preview</span></div></header>

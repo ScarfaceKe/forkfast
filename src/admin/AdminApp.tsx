@@ -22,6 +22,7 @@ import { ResearchPage } from './pages/Research'
 import { ResearchReportPage } from './pages/ResearchReport'
 import { IntelligencePage } from './pages/Intelligence'
 import { Customers } from './pages/Customers'
+import { SystemHealthPage } from './pages/SystemHealth'
 
 type SessionState =
   | { status: 'loading' }
@@ -124,6 +125,7 @@ export function AdminApp() {
         />
         <Route path="/admin/activity" element={<ActivityLog session={state.session} />} />
         <Route path="/admin/jobs" element={<JobMonitor canWrite={state.session.canWrite} />} />
+        <Route path="/admin/system" element={<SystemHealthPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/settings" element={<AdminSettings session={state.session} />} />
         <Route path="*" element={<AdminNotFound />} />
       </Routes>

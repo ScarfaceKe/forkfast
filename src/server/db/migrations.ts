@@ -1580,5 +1580,113 @@ export const MIGRATIONS: Migration[] = [
       `UPDATE website_pricing SET maintenance_monthly_minor = 500000, updated_at = datetime('now') WHERE id = 'default' AND maintenance_monthly_minor = 0 AND updated_by IS NULL`,
     ],
   },
+  {
+    version: 16,
+    name: 'security_backup_monitoring',
+    statements: [
+      // Persistent rate limiting (replaces per-isolate memory only).
+      `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 0,
+        reset_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      // Server-side logout revocation for administrator session tokens.
+      `CREATE TABLE IF NOT EXISTS admin_session_revocations (
+        jti TEXT PRIMARY KEY,
+        admin_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS admin_session_revocations_admin ON admin_session_revocations (admin_id)`,
+      // OTP attempt counter (column added to the existing OTP table).
+      `ALTER TABLE customer_otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`,
+      // Incidents with fingerprint de-duplication so one open issue alerts once.
+      `CREATE TABLE IF NOT EXISTS system_incidents (
+        id TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+        title TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+        occurrences INTEGER NOT NULL DEFAULT 1,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by TEXT,
+        alert_status TEXT NOT NULL DEFAULT 'recorded',
+        alerted_at TEXT
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS system_incidents_open_fp ON system_incidents (fingerprint) WHERE status = 'open'`,
+      `CREATE INDEX IF NOT EXISTS system_incidents_status ON system_incidents (status, first_seen_at DESC)`,
+      // Security-relevant operational events (no secrets are stored).
+      `CREATE TABLE IF NOT EXISTS security_events (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),
+        summary TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS security_events_kind ON security_events (kind, created_at DESC)`,
+      // Backup run history and verification evidence.
+      `CREATE TABLE IF NOT EXISTS backup_runs (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+        storage_key TEXT,
+        checksum TEXT,
+        size_bytes INTEGER,
+        table_count INTEGER,
+        row_count INTEGER,
+        verification TEXT,
+        error TEXT,
+        triggered_by TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        verified_at TEXT,
+        pruned_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS backup_runs_status ON backup_runs (status, started_at DESC)`,
+      // Aggregated API request metrics per minute, grouped by path family.
+      `CREATE TABLE IF NOT EXISTS api_request_buckets (
+        bucket_start TEXT NOT NULL,
+        path_group TEXT NOT NULL,
+        status_class TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        duration_ms_total INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (bucket_start, path_group, status_class)
+      )`,
+      `CREATE INDEX IF NOT EXISTS api_request_buckets_start ON api_request_buckets (bucket_start)`,
+      // Restaurant team roles (owner/manager/staff/kitchen/delivery) scoped to one tenant.
+      `CREATE TABLE IF NOT EXISTS restaurant_members (
+        id TEXT PRIMARY KEY,
+        restaurant_id TEXT NOT NULL REFERENCES restaurants (id) ON DELETE CASCADE,
+        user_ref TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (restaurant_id, user_ref)
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_members_user ON restaurant_members (user_ref)`,
+      // Speed up tenant-scoped reads and payment reconciliation queries.
+      `CREATE INDEX IF NOT EXISTS website_purchases_customer_phone ON website_purchases (customer_phone, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS megapay_tx_status ON megapay_transactions (status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions (expires_at)`,
+      `CREATE INDEX IF NOT EXISTS customer_otp_lookup ON customer_otp_codes (customer_id, code_hash, used_at)`,
+    ],
+  },
+
+  {
+    version: 17,
+    name: 'backup_r2_assets',
+    statements: [
+      // Asset backup manifest and verification evidence stored beside the DB backup.
+      `ALTER TABLE backup_runs ADD COLUMN asset_storage_key TEXT`,
+      `ALTER TABLE backup_runs ADD COLUMN asset_checksum TEXT`,
+      `ALTER TABLE backup_runs ADD COLUMN asset_count INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE backup_runs ADD COLUMN asset_bytes INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 
 ]

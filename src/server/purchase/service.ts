@@ -4,6 +4,8 @@ import { getPreview } from '../demo/repository'
 import * as repo from './repository'
 import { themeByKey } from '../../shared/purchase'
 import type { Env } from '../env'
+import { reportIncident, recordSecurityEvent } from '../ops/monitor'
+import { consumeRateLimit } from '../auth/rate-limit'
 
 export function mpesaConfigured(env: Env): boolean {
   return Boolean(env.MPESA_CONSUMER_KEY && env.MPESA_CONSUMER_SECRET && env.MPESA_SHORTCODE && env.MPESA_PASSKEY && env.MPESA_CALLBACK_URL)
@@ -63,6 +65,10 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
   const theme = themeByKey(input.themeKey)
 
   const packageType = input.packageType === 'lifetime' ? 'lifetime' : 'monthly'
+
+  // Limit checkout spam per caller; a checkout is always a customer action.
+  const checkoutLimit = await consumeRateLimit(db, `checkout:${ip ?? 'unknown'}:${previewId}`, { limit: 20, windowSeconds: 600 })
+  if (!checkoutLimit.allowed) throw new ApiError(429, 'too_many_attempts', 'Too many checkout attempts. Wait a few minutes and try again.')
 
   // Determine prices based on package type
   let amountMinor: number
@@ -163,11 +169,31 @@ export async function handleCallback(db: D1Database, body: any): Promise<void> {
   if (!stk) return
   const checkoutRequestId = stk.CheckoutRequestID
   const resultCode = stk.ResultCode
-  const purchase = checkoutRequestId ? await repo.getPurchaseByCheckout(db, checkoutRequestId) : null
-  if (!purchase) return
+  const purchase = checkoutRequestId ? await repo.getPurchaseByCheckout(db, String(checkoutRequestId)) : null
+  if (!purchase) {
+    await recordSecurityEvent(db, { kind: 'payment', severity: 'warning', summary: 'Payment callback referenced an unknown checkout', detail: { resultCode: stk.ResultCode ?? null } })
+    return
+  }
+  // Duplicate callback protection: a completed payment is never processed twice.
+  if (purchase.status === 'paid') {
+    await recordSecurityEvent(db, { kind: 'payment', severity: 'info', summary: 'Duplicate payment callback ignored', detail: { purchaseId: purchase.id } })
+    return
+  }
   if (resultCode === 0) {
     const items = stk.CallbackMetadata?.Item ?? []
     const receipt = items.find((i: any) => i.Name === 'MpesaReceiptNumber')?.Value ?? null
+    // Server-side amount validation against the stored price snapshot.
+    const callbackAmount = Number(items.find((i: any) => i.Name === 'Amount')?.Value)
+    const expectedAmount = purchase.amountMinor / 100
+    if (!Number.isFinite(callbackAmount) || Math.abs(callbackAmount - expectedAmount) > 0.01) {
+      await reportIncident(db, {
+        fingerprint: `payment.callback_amount_mismatch:${purchase.id}`,
+        severity: 'critical',
+        title: 'M-Pesa callback amount did not match the purchase price',
+        detail: { purchaseId: purchase.id, expected: expectedAmount, received: Number.isFinite(callbackAmount) ? callbackAmount : null },
+      }).catch(() => undefined)
+      return
+    }
     await repo.updatePurchase(db, purchase.id, {
       status: 'paid',
       mpesaReceipt: receipt ? String(receipt) : null,

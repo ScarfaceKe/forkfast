@@ -421,6 +421,13 @@ automatically on the first admin request; an owner can also run them from
 **Settings → Run migrations**, and `GET /api/health/db` reports status.
 Never edit a shipped migration — append a new version instead.
 
+### Backup, restore and rollback
+
+Daily verified backups run through the job queue. Operators can find the
+retention policy, the restore procedure (including the explicit confirmation
+for a non-empty database) and the rollback steps in
+[`docs/backup-restore.md`](docs/backup-restore.md).
+
 ### Background jobs
 
 `jobs` + `job_attempts` rows with idempotency keys, expiring worker leases and

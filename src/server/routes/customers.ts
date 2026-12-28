@@ -7,7 +7,20 @@ import * as customerRepo from '../customers/repository'
 import * as customerService from '../customers/service'
 import { recordAudit } from '../audit/log'
 import { enqueueJob } from '../jobs/queue'
+import { clientAddress, consumeRateLimit } from '../auth/rate-limit'
+import { recordSecurityEvent } from '../ops/monitor'
 import type { Env } from '../env'
+
+async function otpHash(customerId: string, otp: string): Promise<string> {
+  const encoder = new TextEncoder()
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`forkfast-otp-v2:${customerId}:${otp}`))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function generateOtp(): string {
+  const bytes = crypto.getRandomValues(new Uint32Array(1))
+  return String(100000 + (bytes[0] % 900000))
+}
 
 export function createCustomerRoutes() {
   const routes = new Hono<AdminEnv>()
@@ -275,6 +288,12 @@ export function createPublicCustomerRoutes() {
     const phone = typeof body.phone === 'string' ? body.phone.trim() : ''
     if (!email && !phone) throw new ApiError(422, 'validation_failed', 'Email or phone is required.')
 
+    const limit = await consumeRateLimit(db, `otp-request:${clientAddress(c.req.raw)}:${email.toLowerCase() || phone}`, { limit: 5, windowSeconds: 900 })
+    if (!limit.allowed) {
+      await recordSecurityEvent(db, { kind: 'auth', severity: 'warning', summary: 'OTP request rate limit reached', detail: {} })
+      throw new ApiError(429, 'too_many_attempts', 'Too many code requests. Wait a few minutes and try again.')
+    }
+
     let customer: any = null
     if (email) {
       customer = await db.prepare('SELECT * FROM customers WHERE lower(email) = lower(?) LIMIT 1').bind(email).first()
@@ -283,11 +302,9 @@ export function createPublicCustomerRoutes() {
     }
     if (!customer) throw new ApiError(404, 'not_found', 'No customer account found.')
 
-    // Generate 6-digit OTP
-    const otp = String(Math.floor(100000 + Math.random() * 900000))
-    const encoder = new TextEncoder()
-    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
-    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+    // Cryptographically random, six digits, hashed together with the customer id.
+    const otp = generateOtp()
+    const hashHex = await otpHash(customer.id, otp)
 
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -296,11 +313,11 @@ export function createPublicCustomerRoutes() {
       `INSERT INTO customer_otp_codes (id, customer_id, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`
     ).bind(id, customer.id, hashHex, expiresAt, now).run()
 
-    // In test mode (no email provider), return OTP directly
-    const isTestMode = c.env.APP_ENV !== 'production' || !c.env.EMAIL_API_KEY
+    // The code is returned only when tests explicitly opt in. Production never exposes it.
+    const exposeOtp = c.env.OTP_TEST_MODE === 'true'
     return jsonOk({
       message: 'OTP sent to your email.',
-      ...(isTestMode ? { otp } : {}),
+      ...(exposeOtp ? { otp } : {}),
       customerId: customer.id,
     })
   })
@@ -313,15 +330,31 @@ export function createPublicCustomerRoutes() {
     const customerId = typeof body.customerId === 'string' ? body.customerId : ''
     const otp = typeof body.otp === 'string' ? body.otp.trim() : ''
     if (!customerId || !otp) throw new ApiError(422, 'validation_failed', 'Customer ID and OTP are required.')
+    if (!/^\d{6}$/.test(otp)) throw new ApiError(401, 'invalid_otp', 'Invalid or expired OTP code.')
 
-    const encoder = new TextEncoder()
-    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
-    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+    const verifyLimit = await consumeRateLimit(db, `otp-verify:${clientAddress(c.req.raw)}:${customerId}`, { limit: 10, windowSeconds: 600 })
+    if (!verifyLimit.allowed) {
+      await recordSecurityEvent(db, { kind: 'auth', severity: 'warning', summary: 'OTP verification rate limit reached', detail: {} })
+      throw new ApiError(429, 'too_many_attempts', 'Too many attempts. Wait a few minutes and try again.')
+    }
 
+    const hashHex = await otpHash(customerId, otp)
     const otpRow = await db.prepare(
-      `SELECT * FROM customer_otp_codes WHERE customer_id = ? AND code_hash = ? AND used_at IS NULL AND expires_at > ?`
+      `SELECT * FROM customer_otp_codes WHERE customer_id = ? AND code_hash = ? AND used_at IS NULL AND expires_at > ? AND attempts < 5 ORDER BY created_at DESC LIMIT 1`
     ).bind(customerId, hashHex, new Date().toISOString()).first<any>()
-    if (!otpRow) throw new ApiError(401, 'invalid_otp', 'Invalid or expired OTP code.')
+    if (!otpRow) {
+      // Count the failed try against the newest active code and burn it after 5 misses.
+      const latest = await db.prepare(
+        `SELECT id, attempts FROM customer_otp_codes WHERE customer_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1`
+      ).bind(customerId, new Date().toISOString()).first<any>()
+      if (latest) {
+        const attempts = Number(latest.attempts ?? 0) + 1
+        await db.prepare(`UPDATE customer_otp_codes SET attempts = ?, used_at = CASE WHEN ? >= 5 THEN ? ELSE used_at END WHERE id = ?`)
+          .bind(attempts, attempts, new Date().toISOString(), latest.id).run()
+      }
+      await recordSecurityEvent(db, { kind: 'auth', severity: 'warning', summary: 'Invalid OTP code entered', detail: {} })
+      throw new ApiError(401, 'invalid_otp', 'Invalid or expired OTP code.')
+    }
 
     await db.prepare(`UPDATE customer_otp_codes SET used_at = ? WHERE id = ?`).bind(new Date().toISOString(), otpRow.id).run()
 
@@ -341,6 +374,9 @@ export function createPublicCustomerRoutes() {
     const phone = typeof body.phone === 'string' ? body.phone.trim() : ''
     if (!email && !phone) throw new ApiError(422, 'validation_failed', 'Email or phone is required.')
 
+    const loginLimit = await consumeRateLimit(db, `customer-login:${clientAddress(c.req.raw)}:${email.toLowerCase() || phone}`, { limit: 5, windowSeconds: 900 })
+    if (!loginLimit.allowed) throw new ApiError(429, 'too_many_attempts', 'Too many login attempts. Wait a few minutes and try again.')
+
     let customer: any = null
     if (email) {
       customer = await db.prepare('SELECT * FROM customers WHERE lower(email) = lower(?) LIMIT 1').bind(email).first()
@@ -349,11 +385,8 @@ export function createPublicCustomerRoutes() {
     }
     if (!customer) throw new ApiError(404, 'not_found', 'No customer account found.')
 
-    // Generate OTP
-    const otp = String(Math.floor(100000 + Math.random() * 900000))
-    const encoder = new TextEncoder()
-    const hash = await crypto.subtle.digest('SHA-256', encoder.encode(otp))
-    const hashHex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+    const otp = generateOtp()
+    const hashHex = await otpHash(customer.id, otp)
 
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -362,10 +395,10 @@ export function createPublicCustomerRoutes() {
       `INSERT INTO customer_otp_codes (id, customer_id, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`
     ).bind(id, customer.id, hashHex, expiresAt, now).run()
 
-    const isTestMode = c.env.APP_ENV !== 'production' || !c.env.EMAIL_API_KEY
+    const exposeOtp = c.env.OTP_TEST_MODE === 'true'
     return jsonOk({
       message: 'OTP sent. Use verify-otp to complete login.',
-      ...(isTestMode ? { otp } : {}),
+      ...(exposeOtp ? { otp } : {}),
       customerId: customer.id,
     })
   })
@@ -386,7 +419,8 @@ export function createPublicCustomerRoutes() {
 
     const formData = await c.req.formData()
     const file = formData.get('file') as File | null
-    const category = (formData.get('category') as string) || 'other'
+    const rawCategory = (formData.get('category') as string) || 'other'
+    const category = ['logo', 'product', 'gallery', 'other'].includes(rawCategory) ? rawCategory : 'other'
     if (!file) throw new ApiError(422, 'no_file', 'No file provided.')
 
     const { sniffFile, safeFilename } = await import('../leads/attachments')
@@ -474,6 +508,26 @@ export function createPublicCustomerRoutes() {
       'X-Content-Type-Options': 'nosniff',
     })
     return new Response(object.body, { status: 200, headers })
+  })
+
+  // Delete one of the customer's own assets. Ownership is checked again and
+  // only this asset's storage key is removed.
+  routes.delete('/websites/:id/assets/:assetId', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    const websiteId = c.req.param('id')
+    const assetId = c.req.param('assetId')
+    const website = await customerRepo.getWebsite(db, websiteId)
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+    const asset = await db.prepare('SELECT * FROM customer_website_assets WHERE id = ? AND website_id = ? AND customer_id = ?')
+      .bind(assetId, websiteId, customer.id).first<any>()
+    if (!asset) throw new ApiError(404, 'not_found', 'Asset not found.')
+    if (c.env.FILES) await c.env.FILES.delete(asset.storage_key).catch(() => undefined)
+    await db.prepare('DELETE FROM customer_website_assets WHERE id = ?').bind(asset.id).run()
+    return jsonOk({ ok: true })
   })
 
   // Send test notification

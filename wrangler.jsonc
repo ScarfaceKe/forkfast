@@ -21,8 +21,7 @@
   // Public origin and environment for cookie Secure/CSRF checks.
   "vars": {
     "APP_ENV": "production",
-    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev",
-    "MPESA_TEST_MODE": "true"
+    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev"
   },
   // The postbuild script strips source maps, so do not ask Wrangler to upload them.
   "upload_source_maps": false,

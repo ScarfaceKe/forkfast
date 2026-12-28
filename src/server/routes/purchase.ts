@@ -104,8 +104,25 @@ export function createPublicPurchaseRoutes() {
   routes.get('/demo/:previewId/purchase/:purchaseId', async (c) => {
     const db = requireDb(c.env)
     const purchase = await repo.getPurchase(db, c.req.param('purchaseId'))
-    if (!purchase) throw new ApiError(404, 'not_found', 'Purchase not found.')
-    return jsonOk({ purchase })
+    // Purchase details contain personal data. Require the checkout reference
+    // returned to the buyer and match it to the preview in the path.
+    const checkoutRequestId = c.req.query('checkoutRequestId') ?? ''
+    if (!purchase || purchase.previewId !== c.req.param('previewId') || !purchase.checkoutRequestId || purchase.checkoutRequestId !== checkoutRequestId) {
+      throw new ApiError(404, 'not_found', 'Purchase not found.')
+    }
+    return jsonOk({
+      purchase: {
+        id: purchase.id,
+        previewId: purchase.previewId,
+        businessName: purchase.businessName,
+        packageType: purchase.packageType,
+        amountMinor: purchase.amountMinor,
+        currency: purchase.currency,
+        status: purchase.status,
+        mpesaReceipt: purchase.mpesaReceipt,
+        paidAt: purchase.paidAt,
+      },
+    })
   })
   routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown endpoint.') })
   routes.onError((error) => handleApiError(error))
@@ -116,6 +133,25 @@ export function createMpesaCallbackRoutes() {
   const routes = new Hono<{ Bindings: Env }>()
   routes.post('/mpesa/callback', async (c) => {
     const db = requireDb(c.env)
+    // Daraja callbacks are not cryptographically signed. When a shared callback
+    // secret is configured, require it before touching any payment record.
+    const configured = (c.env.MPESA_CALLBACK_SECRET ?? '').trim()
+    if (configured) {
+      const provided = (c.req.header('x-mpesa-callback-secret') ?? c.req.query('token') ?? '').trim()
+      const enc = new TextEncoder()
+      const [a, b] = await Promise.all([
+        crypto.subtle.digest('SHA-256', enc.encode(provided)),
+        crypto.subtle.digest('SHA-256', enc.encode(configured)),
+      ])
+      const left = new Uint8Array(a)
+      const right = new Uint8Array(b)
+      let diff = 0
+      for (let i = 0; i < left.length; i += 1) diff |= left[i] ^ right[i]
+      if (diff !== 0) {
+        await purchaseService.handleCallback(db, null)
+        throw new ApiError(401, 'invalid_callback', 'Invalid payment callback credentials.')
+      }
+    }
     const body = await c.req.json().catch(() => null)
     await purchaseService.handleCallback(db, body)
     return jsonOk({ ok: true })

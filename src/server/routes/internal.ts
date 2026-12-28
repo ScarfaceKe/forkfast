@@ -75,6 +75,13 @@ internalRoutes.post('/tick', async (c) => {
         // A scheduler enqueue failure must not fail the tick response.
       }
     }
+    // Keep the daily backup chain alive even when the AI engine is disabled.
+    try {
+      const { ensureDailyBackupQueued } = await import('../ops/backup')
+      await ensureDailyBackupQueued(db)
+    } catch {
+      // A backup enqueue failure must not fail the tick response.
+    }
     await recordAudit(db, { action: 'system.tick', metadata: { ...summary, at: nowIso() }, request: c.req.raw })
 
     const body: TickResponse = summary

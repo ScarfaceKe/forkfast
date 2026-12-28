@@ -13,9 +13,12 @@ import {
   passwordConfigured,
   recordLoginFailure,
   recordLoginSuccess,
+  revokeCurrentSession,
   verifyPassword,
 } from '../auth/session'
-import { requireWrite, type AdminEnv } from '../auth/guard'
+import { clientAddress, consumeRateLimit, resetRateLimit } from '../auth/rate-limit'
+import { reportIncident } from '../ops/monitor'
+import { requireSameOrigin, requireWrite, type AdminEnv } from '../auth/guard'
 import { createEmailRoutes } from './email'
 import { createWhatsAppRoutes } from './whatsapp'
 import { createDemoRoutes } from './demo'
@@ -26,6 +29,8 @@ import { createAdminCommercialRoutes } from './commercial'
 import { createLeadRoutes } from './leads'
 import { createResearchRoutes } from './research'
 import { createIntelligenceRoutes } from './intelligence'
+import { createSystemRoutes } from './system'
+import { createAdminRestaurantRoutes } from './restaurants'
 import { leadStats } from '../leads/repository'
 import { readConfig } from '../config'
 import { all, first, parseJson, requireDb } from '../db/client'
@@ -63,8 +68,21 @@ export function createAdminRoutes(deps: AdminRouteDeps = {}): Hono<AdminEnv> {
       throw unavailable('auth_not_configured', 'Password sign-in is not configured: add ADMIN_PASSWORD as a deployment secret.')
     }
 
-    const ip = c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
+    const ip = clientAddress(c.req.raw)
     if (!loginAllowed(ip)) {
+      throw new ApiError(429, 'too_many_attempts', 'Too many sign-in attempts. Wait a few minutes and try again.')
+    }
+    // Durable limit shared by all isolates; 8 attempts per 10 minutes per address.
+    const gate = await consumeRateLimit(db, `admin-login:${ip}`, { limit: 8, windowSeconds: 600 })
+    if (!gate.allowed) {
+      await recordAudit(db, { action: 'security.auth_rate_limited', outcome: 'denied', metadata: { scope: 'admin_login' }, request: c.req.raw })
+      await reportIncident(db, {
+        fingerprint: 'auth.admin_login_rate_limited',
+        severity: 'warning',
+        title: 'Repeated administrator sign-in attempts were blocked',
+        detail: { retryAfterSeconds: gate.retryAfterSeconds, attempts: gate.count },
+        request: c.req.raw,
+      }).catch(() => undefined)
       throw new ApiError(429, 'too_many_attempts', 'Too many sign-in attempts. Wait a few minutes and try again.')
     }
 
@@ -83,6 +101,7 @@ export function createAdminRoutes(deps: AdminRouteDeps = {}): Hono<AdminEnv> {
     }
 
     recordLoginSuccess(ip)
+    await resetRateLimit(db, `admin-login:${ip}`).catch(() => undefined)
     const admin = await ensurePasswordAdmin(db, readConfig(c.env).adminEmails[0] ?? null)
     await markSignIn(db, admin, c.req.raw, true)
     const cookie = await issueSession(c.req.raw, c.env, admin.id)
@@ -212,9 +231,11 @@ async function buildSession(admin: AdminRecord, env: Env): Promise<SessionRespon
 
 routes.get('/me', async (c) => jsonOk(await buildSession(c.get('admin'), c.env)))
 
-routes.post('/auth/logout', requireWrite, async (c) => {
+routes.post('/auth/logout', requireSameOrigin, async (c) => {
   const admin = c.get('admin')
-  await recordAudit(requireDb(c.env), {
+  const db = requireDb(c.env)
+  await revokeCurrentSession(c.req.raw, c.env, db).catch(() => false)
+  await recordAudit(db, {
     action: 'admin.signout',
     actor: { id: admin.id, email: admin.email },
     entityType: 'admin',
@@ -316,6 +337,8 @@ routes.route('/purchase', createPurchaseRoutes())
 routes.route('/customers', createCustomerRoutes())
 routes.route('/megapay', createAdminMegaPayRoutes())
 routes.route('/commercial', createAdminCommercialRoutes())
+routes.route('/system', createSystemRoutes())
+routes.route('/restaurants', createAdminRestaurantRoutes())
 
 routes.all('*', () => {
   throw new ApiError(404, 'not_found', 'Unknown admin endpoint.')

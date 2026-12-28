@@ -16,7 +16,7 @@ export async function createTestEnv(overrides: Partial<Env> = {}): Promise<TestE
   })
   // The platform proxy reads .dev.vars, which may hold QA email secrets. Tests
   // must start from a clean slate; any file that needs a key sets it explicitly.
-  const env = { ...proxy.env, EMAIL_API_KEY: '', EMAIL_WEBHOOK_SECRET: '', EMAIL_UNSUBSCRIBE_SECRET: '', EMAIL_TEST_RECIPIENT: '', EMAIL_API_BASE_URL: '', ...overrides } as Env
+  const env = { ...proxy.env, EMAIL_API_KEY: '', EMAIL_WEBHOOK_SECRET: '', EMAIL_UNSUBSCRIBE_SECRET: '', EMAIL_TEST_RECIPIENT: '', EMAIL_API_BASE_URL: '', OTP_TEST_MODE: 'true', ...overrides } as Env
   return { env, dispose: proxy.dispose }
 }
 

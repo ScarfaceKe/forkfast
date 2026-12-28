@@ -9,6 +9,7 @@ import {
   Mail,
   Search,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   TriangleAlert,
@@ -64,6 +65,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { to: '/admin/activity', label: 'Activity Log', icon: Activity },
       { to: '/admin/jobs', label: 'Jobs & Failures', icon: TriangleAlert },
+      { to: '/admin/system', label: 'System Health', icon: ShieldCheck },
       { to: '/admin/settings', label: 'Settings', icon: Settings },
     ],
   },

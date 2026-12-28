@@ -120,6 +120,18 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     return { websiteId, passed: qc.passed, score: qc.score, issues: qc.issues }
   },
 
+  /**
+   * Daily database backup with read-back verification. This handler only
+   * reads data and writes an encrypted-at-rest storage object; it never
+   * initiates a payment.
+   */
+  'system.backup': async ({ env, db }) => {
+    const { runBackup } = await import('../ops/backup')
+    const run = await runBackup(db, env, { triggeredBy: 'job:system.backup' })
+    if (run.status !== 'succeeded') throw new Error(run.error ?? 'Backup failed.')
+    return { backupId: run.id, checksum: run.checksum, rows: run.row_count, verifiedAt: run.verified_at }
+  },
+
   /** Releases jobs whose worker died mid-run so they can be retried. */
   'system.reap_expired_leases': async ({ db }) => {
     const now = nowIso()

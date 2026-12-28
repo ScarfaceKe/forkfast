@@ -13,6 +13,7 @@ import { createPublicPurchaseRoutes, createMpesaCallbackRoutes } from '../server
 import { createPublicCustomerRoutes } from '../server/routes/customers'
 import { createPublicMegaPayRoutes } from '../server/routes/megapay'
 import { createPublicCommercialRoutes } from '../server/routes/commercial'
+import { createPublicRestaurantRoutes } from '../server/routes/restaurants'
 import { emailWebhookRoutes, unsubscribeRoutes } from '../server/routes/email-public'
 import { internalRoutes } from '../server/routes/internal'
 import { default as whatsappBridgeRoutes } from '../server/routes/whatsapp-bridge'
@@ -28,6 +29,8 @@ import {
 } from '../shared/validation'
 import { renderSitePage, type SiteContent } from './site'
 import { findLiveSiteByRef, findLiveSiteForHost, type LiveSite } from '../server/customers/live'
+import { recordApiRequest, reportIncident } from '../server/ops/monitor'
+import { ensureDailyBackupQueued } from '../server/ops/backup'
 
 // The Worker in front of the static site. The menu ships with the app; these
 // routes check what a browser sends and price orders on the server. Orders are
@@ -162,12 +165,14 @@ app.route('/api/admin', createAdminRoutes())
 // catch-all that would otherwise shadow it.
 app.route('/api/internal/email/events', emailWebhookRoutes)
 app.route('/api/internal/whatsapp/events', whatsappBridgeRoutes)
+// Payment callback routes must be mounted before the internal catch-all.
+app.route('/api/internal', createMpesaCallbackRoutes())
 app.route('/api/internal', internalRoutes)
 app.route('/api/public/customers', createPublicCustomerRoutes())
 app.route('/api/public/megapay', createPublicMegaPayRoutes())
 app.route('/api/public/commercial', createPublicCommercialRoutes())
+app.route('/api/public/restaurants', createPublicRestaurantRoutes())
 app.route('/api/public', createPublicPurchaseRoutes())
-app.route('/api/internal', createMpesaCallbackRoutes())
 app.route('/api/email/unsubscribe', unsubscribeRoutes)
 
 app.get('/preview/:leadId', async (c) => {
@@ -252,7 +257,42 @@ export default {
 
     // Administrator sign-in is password based and handled by /api/admin/auth;
     // no third-party auth wrapper sits in front of the storefront or the API.
-    const response = await app.fetch(request, env, ctx)
+    const startedAt = Date.now()
+    let response: Response
+    try {
+      response = await app.fetch(request, env, ctx)
+    } catch (error) {
+      if (env.DB && url.pathname.startsWith('/api/')) {
+        const task = Promise.all([
+          recordApiRequest(env.DB, { path: url.pathname, status: 500, durationMs: Date.now() - startedAt }),
+          reportIncident(env.DB, {
+            fingerprint: `api.unhandled_error:${url.pathname.split('/').slice(0, 4).join('/')}`,
+            severity: 'high',
+            title: 'Unhandled API error',
+            detail: { path: url.pathname, message: error instanceof Error ? error.message : String(error) },
+            request,
+          }),
+        ]).catch(() => undefined)
+        ctx.waitUntil(task)
+      }
+      throw error
+    }
+
+    if (env.DB && url.pathname.startsWith('/api/')) {
+      const task = Promise.all([
+        recordApiRequest(env.DB, { path: url.pathname, status: response.status, durationMs: Date.now() - startedAt }),
+        response.status >= 500
+          ? reportIncident(env.DB, {
+              fingerprint: `api.server_error:${url.pathname.split('/').slice(0, 4).join('/')}`,
+              severity: 'high',
+              title: 'API returned a server error',
+              detail: { path: url.pathname, status: response.status },
+              request,
+            })
+          : Promise.resolve(),
+      ]).catch(() => undefined)
+      ctx.waitUntil(task)
+    }
 
     return applySecurityHeaders(response, request, {
       admin: isAdminPath,
@@ -276,9 +316,27 @@ export default {
       } catch {
         // A scheduler enqueue failure must not fail the scheduled handler.
       }
+      // Queue one verified daily backup (idempotent per UTC day).
+      try {
+        await ensureDailyBackupQueued(db)
+      } catch {
+        // A backup enqueue failure must not fail the scheduled handler.
+      }
     } catch (error) {
       // Log error but don't crash the scheduled handler
       console.error('Scheduled tick error:', error)
+      if (env.DB) {
+        try {
+          await reportIncident(env.DB, {
+            fingerprint: 'scheduler.cron_failure',
+            severity: 'critical',
+            title: 'Scheduled job runner failed',
+            detail: { message: error instanceof Error ? error.message : String(error) },
+          })
+        } catch {
+          // Never throw from the scheduled handler.
+        }
+      }
     }
   },
 }

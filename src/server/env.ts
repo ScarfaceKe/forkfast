@@ -63,4 +63,12 @@ export interface Env {
   MPESA_ENV?: string
   /** When true, simulate payments without calling Safaricom (tests/dev only). */
   MPESA_TEST_MODE?: string
+  /** Optional shared secret appended to the Safaricom callback URL/header. */
+  MPESA_CALLBACK_SECRET?: string
+  /** Required key for encrypting merchant MegaPay API keys at rest (32+ chars). */
+  MEGAPAY_ENCRYPTION_KEY?: string
+  /** Optional HMAC secret for verifying MegaPay webhook callbacks. */
+  MEGAPAY_WEBHOOK_SECRET?: string
+  /** Explicitly allows the simulated OTP to be returned in test environments only. */
+  OTP_TEST_MODE?: string
 }

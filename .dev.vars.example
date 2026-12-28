@@ -41,6 +41,15 @@
 # this value outside development (APP_ENV=development).
 # EMAIL_API_BASE_URL=http://127.0.0.1:4010
 
+# MegaPay credential encryption (required before connecting merchant accounts).
+# Use a random value of at least 32 characters and keep it only in secrets.
+# MEGAPAY_ENCRYPTION_KEY=
+# HMAC secret for MegaPay webhook callbacks (x-megapay-signature).
+# MEGAPAY_WEBHOOK_SECRET=
+
+# Optional shared secret for the Safaricom/Daraja callback endpoint.
+# MPESA_CALLBACK_SECRET=
+
 # WhatsApp (Stage 6, Baileys). The Worker talks to a separate Node.js Baileys
 # service. Empty WHATSAPP_SERVICE_URL disables WhatsApp.
 # WHATSAPP_SERVICE_URL=http://127.0.0.1:8787

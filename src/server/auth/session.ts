@@ -62,7 +62,8 @@ export async function issueSession(request: Request, env: { ADMIN_PASSWORD?: str
   const key = env.ADMIN_PASSWORD?.trim()
   if (!key) return null
   const expiresAt = Date.now() + SESSION_TTL_MS
-  const payload = `v1.${adminId}.${expiresAt}`
+  const jti = newId()
+  const payload = `v2.${adminId}.${expiresAt}.${jti}`
   const signature = await sign(key, payload)
   return [
     `${COOKIE_NAME}=${payload}.${signature}`,
@@ -94,13 +95,36 @@ export async function sessionAdminId(request: Request, env: { ADMIN_PASSWORD?: s
   if (!key) return null
   const value = readCookie(request.headers.get('cookie'), COOKIE_NAME)
   if (!value) return null
-  const match = /^v1\.([A-Za-z0-9-]{1,64})\.(\d{10,16})\.([a-f0-9]{64})$/.exec(value)
+  const match = /^v2\.([A-Za-z0-9-]{1,64})\.(\d{10,16})\.([A-Za-z0-9-]{1,64})\.([a-f0-9]{64})$/.exec(value)
   if (!match) return null
-  const [, adminId, expires, signature] = match
+  const [, adminId, expires, jti, signature] = match
   if (Number(expires) <= Date.now()) return null
-  const expected = await sign(key, `v1.${adminId}.${expires}`)
+  const expected = await sign(key, `v2.${adminId}.${expires}.${jti}`)
   if (!(await constantTimeEqual(expected, signature))) return null
-  return first<SessionRow>(db, 'SELECT * FROM admins WHERE id = ? AND status = \'active\'', adminId)
+  const revoked = await first<{ jti: string }>(db, 'SELECT jti FROM admin_session_revocations WHERE jti = ?', jti)
+  if (revoked) return null
+  const admin = await first<SessionRow>(db, 'SELECT * FROM admins WHERE id = ? AND status = \'active\'', adminId)
+  return admin ?? null
+}
+
+/** Records the current session token as revoked so it cannot be reused after logout. */
+export async function revokeCurrentSession(request: Request, env: { ADMIN_PASSWORD?: string }, db: D1Database): Promise<boolean> {
+  const key = env.ADMIN_PASSWORD?.trim()
+  if (!key) return false
+  const value = readCookie(request.headers.get('cookie'), COOKIE_NAME)
+  if (!value) return false
+  const match = /^v2\.([A-Za-z0-9-]{1,64})\.(\d{10,16})\.([A-Za-z0-9-]{1,64})\.([a-f0-9]{64})$/.exec(value)
+  if (!match) return false
+  const [, adminId, expires, jti] = match
+  await run(
+    db,
+    'INSERT OR REPLACE INTO admin_session_revocations (jti, admin_id, expires_at, revoked_at) VALUES (?, ?, ?, ?)',
+    jti,
+    adminId,
+    new Date(Number(expires)).toISOString(),
+    nowIso(),
+  )
+  return true
 }
 
 /**

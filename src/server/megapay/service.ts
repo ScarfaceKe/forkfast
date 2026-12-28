@@ -1,15 +1,27 @@
 // Merchant payment connection management.
-// Handles CRUD for MegaPay connections with encrypted API keys.
+// MegaPay API keys are encrypted at rest with AES-GCM using a key derived from
+// the deployment secret MEGAPAY_ENCRYPTION_KEY. There is no built-in fallback
+// key: without the secret, credentials cannot be stored or decrypted.
 
+import type { Env } from '../env'
 import { nowIso, newId } from '../db/client'
 
-// Simple encryption using Web Crypto (AES-GCM). In production, use a proper KMS.
-async function getEncryptionKey(): Promise<CryptoKey> {
-  const secret = (globalThis as any).__MEGAPAY_SECRET__ || 'forkfast-megapay-default-key-change-in-prod'
-  const encoder = new TextEncoder()
-  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(secret.padEnd(32, '0').slice(0, 32)), { name: 'PBKDF2' }, false, ['deriveKey'])
+const encoder = new TextEncoder()
+
+/** Returns the deployment encryption key or throws when it is missing. */
+export function megapaySecret(env: Pick<Env, 'MEGAPAY_ENCRYPTION_KEY'>): string {
+  const secret = (env.MEGAPAY_ENCRYPTION_KEY ?? '').trim()
+  if (secret.length < 32) {
+    throw new Error('MEGAPAY_ENCRYPTION_KEY must be set to at least 32 characters before connecting MegaPay.')
+  }
+  return secret
+}
+
+async function getEncryptionKey(secret: string, salt: Uint8Array): Promise<CryptoKey> {
+  if (!secret || secret.length < 32) throw new Error('MEGAPAY_ENCRYPTION_KEY is missing or too short.')
+  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'PBKDF2' }, false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: encoder.encode('forkfast-megapay-salt'), iterations: 100000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: salt as unknown as BufferSource, iterations: 100000, hash: 'SHA-256' },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -17,22 +29,30 @@ async function getEncryptionKey(): Promise<CryptoKey> {
   )
 }
 
-export async function encryptApiKey(apiKey: string): Promise<string> {
-  const key = await getEncryptionKey()
-  const encoder = new TextEncoder()
+const toBase64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes))
+const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+
+/** Format: v2:<base64(salt[16] + iv[12] + ciphertext)>. */
+export async function encryptApiKey(apiKey: string, secret: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
+  const key = await getEncryptionKey(secret, salt)
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(apiKey))
-  const combined = new Uint8Array(iv.length + encrypted.byteLength)
-  combined.set(iv)
-  combined.set(new Uint8Array(encrypted), iv.length)
-  return btoa(String.fromCharCode(...combined))
+  const combined = new Uint8Array(salt.length + iv.length + encrypted.byteLength)
+  combined.set(salt)
+  combined.set(iv, salt.length)
+  combined.set(new Uint8Array(encrypted), salt.length + iv.length)
+  return `v2:${toBase64(combined)}`
 }
 
-export async function decryptApiKey(encrypted: string): Promise<string> {
-  const key = await getEncryptionKey()
-  const combined = Uint8Array.from(atob(encrypted), c => c.charCodeAt(0))
-  const iv = combined.slice(0, 12)
-  const data = combined.slice(12)
+export async function decryptApiKey(encrypted: string, secret: string): Promise<string> {
+  if (!encrypted.startsWith('v2:')) throw new Error('Unsupported credential format. Re-enter the MegaPay API key.')
+  const combined = fromBase64(encrypted.slice(3))
+  if (combined.length < 30) throw new Error('Stored credential is corrupted.')
+  const salt = combined.slice(0, 16)
+  const iv = combined.slice(16, 28)
+  const data = combined.slice(28)
+  const key = await getEncryptionKey(secret, salt)
   const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data)
   return new TextDecoder().decode(decrypted)
 }
@@ -89,6 +109,7 @@ export async function getConnectionById(db: D1Database, id: string): Promise<Con
 
 export async function upsertConnection(
   db: D1Database,
+  secret: string,
   tenantType: string,
   tenantId: string,
   megapayEmail: string,
@@ -96,7 +117,7 @@ export async function upsertConnection(
   accountLabel?: string,
 ): Promise<ConnectionRow> {
   const existing = await getConnection(db, tenantType, tenantId)
-  const encrypted = await encryptApiKey(apiKey)
+  const encrypted = await encryptApiKey(apiKey, secret)
   const now = nowIso()
 
   if (existing) {
@@ -138,13 +159,13 @@ export async function disconnectConnection(db: D1Database, tenantType: string, t
   ).bind(newId(), existing.id, tenantType, now).run()
 }
 
-export async function testConnection(db: D1Database, tenantType: string, tenantId: string): Promise<{ success: boolean; message: string }> {
+export async function testConnection(db: D1Database, secret: string, tenantType: string, tenantId: string): Promise<{ success: boolean; message: string }> {
   const conn = await getConnection(db, tenantType, tenantId)
   if (!conn || conn.connectionStatus === 'disconnected') {
     return { success: false, message: 'No connection configured.' }
   }
 
-  const apiKey = await decryptApiKey(conn.encryptedApiKey)
+  const apiKey = await decryptApiKey(conn.encryptedApiKey, secret)
   const { checkTransactionStatus } = await import('./adapter')
   // Use a dummy request ID to test credentials (will fail but confirms auth)
   const result = await checkTransactionStatus({ apiKey, email: conn.megapayEmail }, 'TEST-CONNECTION')
@@ -172,16 +193,17 @@ export async function testConnection(db: D1Database, tenantType: string, tenantI
   return { success: true, message: 'Connection verified successfully.' }
 }
 
-export async function getCredentials(db: D1Database, tenantType: string, tenantId: string): Promise<{ apiKey: string; email: string } | null> {
+export async function getCredentials(db: D1Database, secret: string, tenantType: string, tenantId: string): Promise<{ apiKey: string; email: string } | null> {
   const conn = await getConnection(db, tenantType, tenantId)
   if (!conn || conn.connectionStatus !== 'verified' && conn.connectionStatus !== 'connected') return null
   if (!conn.encryptedApiKey) return null
-  const apiKey = await decryptApiKey(conn.encryptedApiKey)
+  const apiKey = await decryptApiKey(conn.encryptedApiKey, secret)
   return { apiKey, email: conn.megapayEmail }
 }
 
 export async function verifyTransactionViaApi(
   db: D1Database,
+  secret: string,
   tx: any,
 ): Promise<{ verified: boolean; status: string; transactionId: string | null; transactionReceipt: string | null; resultCode: string | null; resultDesc: string | null; amount: number | null }> {
   const conn = await getConnectionById(db, tx.connection_id)
@@ -189,7 +211,12 @@ export async function verifyTransactionViaApi(
     return { verified: false, status: 'failed', transactionId: null, transactionReceipt: null, resultCode: null, resultDesc: 'No connection found', amount: null }
   }
 
-  const apiKey = await decryptApiKey(conn.encryptedApiKey)
+  let apiKey: string
+  try {
+    apiKey = await decryptApiKey(conn.encryptedApiKey, secret)
+  } catch {
+    return { verified: false, status: 'failed', transactionId: null, transactionReceipt: null, resultCode: null, resultDesc: 'Stored credentials could not be decrypted.', amount: null }
+  }
   const creds = { apiKey, email: conn.megapayEmail }
   const { checkTransactionStatus } = await import('./adapter')
   const result = await checkTransactionStatus(creds, tx.transaction_request_id)
@@ -197,13 +224,9 @@ export async function verifyTransactionViaApi(
   const isCompleted = result.transactionStatus === 'Completed' || result.resultCode === '0'
   const status = isCompleted ? 'completed' : 'failed'
 
-  // Verify amount matches
+  // Amount must be present and must match the server-side expected amount.
   const verifiedAmount = result.transactionAmount ? Number(result.transactionAmount) : null
-  const amountMatches = verifiedAmount === null || Math.abs(verifiedAmount - (tx.amount_minor / 100)) < 0.01
-
-  // Verify receipt matches (if callback provided one)
-  const receiptMatches = !result.transactionReceipt || !tx.transaction_receipt || result.transactionReceipt === tx.transaction_receipt
-  void receiptMatches
+  const amountMatches = verifiedAmount !== null && Number.isFinite(verifiedAmount) && Math.abs(verifiedAmount - (tx.amount_minor / 100)) < 0.01
 
   const verified = isCompleted && amountMatches
 

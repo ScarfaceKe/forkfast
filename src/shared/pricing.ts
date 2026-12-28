@@ -47,7 +47,7 @@ export interface Quote {
 
 export function promoProblem(promo: PromoCode | undefined, subtotal: number, method: Method): string | undefined {
   if (!promo) return 'That code is not valid.'
-  if (subtotal < promo.minSubtotal) return `Add $${(promo.minSubtotal - subtotal).toFixed(2)} more to use ${promo.code}.`
+  if (subtotal < promo.minSubtotal) return `Add ${money(promo.minSubtotal - subtotal)} more to use ${promo.code}.`
   if (promo.kind === 'delivery' && method === 'pickup') return `${promo.code} is for delivery orders.`
   return undefined
 }
@@ -79,4 +79,4 @@ export function quote(lines: LineInput[], method: Method, promoCode?: string, ti
   return { subtotal, discount, deliveryFee, serviceFee, tax, tip: round(tip), total, promo, promoError }
 }
 
-export const money = (n: number) => `$${n.toFixed(2)}`
+export const money = (n: number) => `KSh ${n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

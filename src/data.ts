@@ -109,24 +109,24 @@ export interface Dish {
 }
 
 const burgerExtras: Option[] = [
-  { id: 'cheese', label: 'Extra cheese', price: 1 },
-  { id: 'bacon', label: 'Smoked bacon', price: 1.75 },
-  { id: 'patty', label: 'Second patty', price: 3.5 },
-  { id: 'jalapeno', label: 'Jalapeños', price: 0.75 },
+  { id: 'cheese', label: 'Extra cheese', price: 50 },
+  { id: 'bacon', label: 'Smoked bacon', price: 90 },
+  { id: 'patty', label: 'Second patty', price: 175 },
+  { id: 'jalapeno', label: 'Jalapeños', price: 40 },
 ]
 const pizzaSizes: Option[] = [
   { id: '10', label: '10 inch', price: 0 },
-  { id: '12', label: '12 inch', price: 4 },
-  { id: '14', label: '14 inch', price: 7 },
+  { id: '12', label: '12 inch', price: 200 },
+  { id: '14', label: '14 inch', price: 350 },
 ]
 const pizzaExtras: Option[] = [
-  { id: 'mozzarella', label: 'Extra mozzarella', price: 1.5 },
-  { id: 'chili-oil', label: 'Chili oil', price: 0.75 },
-  { id: 'dip', label: 'Garlic dip', price: 1 },
+  { id: 'mozzarella', label: 'Extra mozzarella', price: 75 },
+  { id: 'chili-oil', label: 'Chili oil', price: 40 },
+  { id: 'dip', label: 'Garlic dip', price: 50 },
 ]
 const comboSizes: Option[] = [
   { id: 'solo', label: 'On its own', price: 0 },
-  { id: 'meal', label: 'Meal with fries and drink', price: 4.5 },
+  { id: 'meal', label: 'Meal with fries and drink', price: 225 },
 ]
 
 export const MENU: Dish[] = [
@@ -135,7 +135,7 @@ export const MENU: Dish[] = [
     name: 'Signature Smash Burger',
     category: 'burgers',
     photo: 'burger',
-    price: 11.5,
+    price: 575,
     minutes: 18,
     calories: 780,
     description: 'Two smashed beef patties, aged cheddar, pickled red onion, tomato and our house sauce on a toasted sesame bun.',
@@ -149,7 +149,7 @@ export const MENU: Dish[] = [
     name: 'Gourmet Veggie Burger',
     category: 'burgers',
     photo: 'veggieBurger',
-    price: 10.5,
+    price: 525,
     minutes: 16,
     calories: 560,
     description: 'A chickpea and herb patty with tomato, crisp lettuce and smoked paprika mayo on a wholewheat bun.',
@@ -162,7 +162,7 @@ export const MENU: Dish[] = [
     name: 'Signature Chicken Burger',
     category: 'burgers',
     photo: 'chickenBurger',
-    price: 10.95,
+    price: 550,
     minutes: 18,
     calories: 690,
     description: 'Buttermilk fried chicken thigh, slaw, pickles and honey hot sauce in a brioche bun.',
@@ -176,7 +176,7 @@ export const MENU: Dish[] = [
     name: 'Margherita Pizza',
     category: 'pizza',
     photo: 'pizzaMargherita',
-    price: 14,
+    price: 700,
     minutes: 30,
     calories: 980,
     description: 'San Marzano tomato, fior di latte, fresh basil and olive oil on a 48-hour sourdough base.',
@@ -190,7 +190,7 @@ export const MENU: Dish[] = [
     name: 'Spicy Chicken BBQ Pizza',
     category: 'pizza',
     photo: 'pizzaPepperoni',
-    price: 15.5,
+    price: 775,
     minutes: 30,
     calories: 1120,
     description: 'A fiery favourite: smoky BBQ chicken, pepperoni, black olives, jalapeños and a kick of chili.',
@@ -203,14 +203,14 @@ export const MENU: Dish[] = [
     name: 'Loaded Cheese Fries',
     category: 'fried',
     photo: 'fries',
-    price: 6.5,
+    price: 325,
     minutes: 10,
     calories: 620,
     description: 'Skin-on fries with cheddar sauce, crispy shallots and chives.',
     diet: ['vegetarian', 'gluten-free'],
     sizes: [
       { id: 'regular', label: 'Regular', price: 0 },
-      { id: 'large', label: 'Large', price: 2 },
+      { id: 'large', label: 'Large', price: 100 },
     ],
   },
   {
@@ -218,7 +218,7 @@ export const MENU: Dish[] = [
     name: 'Crispy Chicken Bucket',
     category: 'fried',
     photo: 'wings',
-    price: 13.5,
+    price: 675,
     minutes: 20,
     calories: 1240,
     description: 'Eight pieces of double-dipped fried chicken with a choice of honey mustard or buffalo dip.',
@@ -226,11 +226,11 @@ export const MENU: Dish[] = [
     popular: true,
     sizes: [
       { id: '8', label: '8 pieces', price: 0 },
-      { id: '12', label: '12 pieces', price: 5.5 },
+      { id: '12', label: '12 pieces', price: 275 },
     ],
     extras: [
-      { id: 'honey-mustard', label: 'Honey mustard dip', price: 0.75 },
-      { id: 'buffalo', label: 'Buffalo dip', price: 0.75 },
+      { id: 'honey-mustard', label: 'Honey mustard dip', price: 40 },
+      { id: 'buffalo', label: 'Buffalo dip', price: 40 },
     ],
   },
   {
@@ -238,14 +238,14 @@ export const MENU: Dish[] = [
     name: 'Street Hot Dog',
     category: 'fried',
     photo: 'hotdog',
-    price: 7.25,
+    price: 365,
     minutes: 12,
     calories: 540,
     description: 'An all-beef frank in a soft roll with yellow mustard, ketchup and crispy onions.',
     diet: [],
     extras: [
-      { id: 'cheese', label: 'Cheese sauce', price: 1 },
-      { id: 'jalapeno', label: 'Jalapeños', price: 0.75 },
+      { id: 'cheese', label: 'Cheese sauce', price: 50 },
+      { id: 'jalapeno', label: 'Jalapeños', price: 40 },
     ],
   },
   {
@@ -253,26 +253,26 @@ export const MENU: Dish[] = [
     name: 'Chicken Caesar Wrap',
     category: 'wraps',
     photo: 'wrap',
-    price: 9.5,
+    price: 475,
     minutes: 12,
     calories: 610,
     description: 'Grilled chicken, romaine, parmesan, roasted peppers and caesar dressing in a toasted tortilla.',
     diet: [],
-    extras: [{ id: 'avocado', label: 'Avocado', price: 1.5 }],
+    extras: [{ id: 'avocado', label: 'Avocado', price: 75 }],
   },
   {
     slug: 'street-beef-tacos',
     name: 'Street Beef Tacos',
     category: 'wraps',
     photo: 'tacos',
-    price: 10.25,
+    price: 515,
     minutes: 15,
     calories: 640,
     description: 'Two crunchy tacos with slow-cooked beef, pico de gallo, shredded lettuce and lime crema.',
     diet: ['spicy', 'gluten-free'],
     sizes: [
       { id: '2', label: 'Two tacos', price: 0 },
-      { id: '3', label: 'Three tacos', price: 4 },
+      { id: '3', label: 'Three tacos', price: 200 },
     ],
   },
   {
@@ -280,15 +280,15 @@ export const MENU: Dish[] = [
     name: 'Fresh Garden Salad',
     category: 'healthy',
     photo: 'salad',
-    price: 9.75,
+    price: 490,
     minutes: 8,
     calories: 320,
     description: 'Mixed leaves, cherry tomatoes, cucumber, red onion and feta with a lemon and herb dressing.',
     diet: ['vegetarian', 'gluten-free'],
     popular: true,
     extras: [
-      { id: 'chicken', label: 'Grilled chicken', price: 3 },
-      { id: 'avocado', label: 'Avocado', price: 1.5 },
+      { id: 'chicken', label: 'Grilled chicken', price: 150 },
+      { id: 'avocado', label: 'Avocado', price: 75 },
     ],
   },
   {
@@ -296,31 +296,31 @@ export const MENU: Dish[] = [
     name: 'Roasted Tomato Soup',
     category: 'healthy',
     photo: 'soup',
-    price: 6.75,
+    price: 340,
     minutes: 8,
     calories: 290,
     description: 'Slow-roasted tomatoes and red pepper, finished with a swirl of cream and croutons.',
     diet: ['vegetarian'],
-    extras: [{ id: 'bread', label: 'Garlic sourdough', price: 2 }],
+    extras: [{ id: 'bread', label: 'Garlic sourdough', price: 100 }],
   },
   {
     slug: 'creamy-mushroom-pasta',
     name: 'Creamy Mushroom Pasta',
     category: 'healthy',
     photo: 'pasta',
-    price: 12.5,
+    price: 625,
     minutes: 20,
     calories: 820,
     description: 'Fresh tagliatelle with chestnut mushrooms, garlic, thyme and parmesan cream.',
     diet: ['vegetarian'],
-    extras: [{ id: 'truffle', label: 'Truffle oil', price: 1.5 }],
+    extras: [{ id: 'truffle', label: 'Truffle oil', price: 75 }],
   },
   {
     slug: 'triple-chocolate-cake',
     name: 'Triple Chocolate Cake',
     category: 'desserts',
     photo: 'cake',
-    price: 5.5,
+    price: 275,
     minutes: 5,
     calories: 620,
     description: 'Dark chocolate sponge, milk chocolate ganache and white chocolate cream, topped with a cherry.',
@@ -332,14 +332,14 @@ export const MENU: Dish[] = [
     name: 'Strawberry Shake',
     category: 'drinks',
     photo: 'shake',
-    price: 4.95,
+    price: 250,
     minutes: 5,
     calories: 480,
     description: 'Thick strawberry milkshake with whipped cream and a cherry.',
     diet: ['vegetarian', 'gluten-free'],
     sizes: [
       { id: 'regular', label: 'Regular', price: 0 },
-      { id: 'large', label: 'Large', price: 1.5 },
+      { id: 'large', label: 'Large', price: 75 },
     ],
   },
 ]
@@ -420,9 +420,9 @@ export interface PromoCode {
 }
 
 export const PROMO_CODES: PromoCode[] = [
-  { code: 'FIRSTBITE', kind: 'percent', value: 20, minSubtotal: 15, title: '20% off your first order', detail: 'On orders over KSh 15.' },
-  { code: 'FREESHIP', kind: 'delivery', value: 0, minSubtotal: 20, title: 'Free delivery', detail: 'On orders over KSh 20, any day.' },
-  { code: 'FEAST10', kind: 'flat', value: 10, minSubtotal: 50, title: 'KSh 10 off a feast', detail: 'On orders over KSh 50. Perfect for the table.' },
+  { code: 'FIRSTBITE', kind: 'percent', value: 20, minSubtotal: 750, title: '20% off your first order', detail: 'On orders over KSh 750.' },
+  { code: 'FREESHIP', kind: 'delivery', value: 0, minSubtotal: 1000, title: 'Free delivery', detail: 'On orders over KSh 1,000, any day.' },
+  { code: 'FEAST10', kind: 'flat', value: 500, minSubtotal: 2500, title: 'KSh 500 off a feast', detail: 'On orders over KSh 2,500. Perfect for the table.' },
 ]
 
 export const findPromo = (code: string) => PROMO_CODES.find((p) => p.code === code.trim().toUpperCase())
@@ -446,7 +446,7 @@ export const REVIEWS: Review[] = []
 
 export const ABOUT = {
   title: 'Fast food, without the shortcuts',
-  lead: 'Forkfast started as one grill and a delivery bike in the Mission. We still make every patty, dough and dressing in our own kitchen each morning.',
+  lead: 'Forkfast started as one grill and a delivery bike in Nairobi. We still make every patty, dough and dressing in our own kitchen each morning.',
   body: [
     'Fast should never mean frozen. Our seven kitchens share one prep line, so a burger, a pizza and a salad can leave the pass together and reach you together.',
     'Riders are paid by the hour, not the drop, so nobody races your dinner through a red light. Packaging is compostable and every order is sealed at the pass.',

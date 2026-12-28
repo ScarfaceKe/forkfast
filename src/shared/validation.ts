@@ -11,7 +11,7 @@ const ZIP = /^\d{5}(-\d{4})?$/
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 
-export const TIPS = [0, 2, 3, 5] as const
+export const TIPS = [0, 100, 150, 250] as const
 export const SLOTS = ['asap', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'] as const
 export const PAYMENTS = ['card', 'cash', 'wallet'] as const
 export type Payment = (typeof PAYMENTS)[number]
@@ -30,7 +30,7 @@ export function validateAddress(input: Record<string, unknown>): FieldErrors {
   const errors: FieldErrors = {}
   if (str(input.street).length < 4) errors.street = 'Enter your street address.'
   if (str(input.city).length < 2) errors.city = 'Enter your city.'
-  if (!ZIP.test(str(input.zip))) errors.zip = 'Enter a 5-digit ZIP code.'
+  if (!ZIP.test(str(input.zip))) errors.zip = 'Enter a 5-digit postal code.'
   if (str(input.instructions).length > 200) errors.instructions = 'Keep instructions under 200 characters.'
   return errors
 }

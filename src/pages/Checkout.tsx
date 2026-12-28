@@ -185,7 +185,7 @@ export function Checkout() {
                 <Field label="City" error={errors.city}>
                   <Input autoComplete="address-level2" value={d.city} onChange={set('city')} />
                 </Field>
-                <Field label="ZIP code" error={errors.zip}>
+                <Field label="Postal code" error={errors.zip}>
                   <Input autoComplete="postal-code" inputMode="numeric" value={d.zip} onChange={set('zip')} />
                 </Field>
                 <Field label="Instructions for the rider" optional error={errors.instructions} className="sm:col-span-2">

@@ -442,10 +442,10 @@ export function Styleguide() {
               <Input force="focus" defaultValue="Priya S." />
             </Field>
             <Field label="Hover">
-              <Input force="hover" defaultValue="218 Valencia Street" />
+              <Input force="hover" defaultValue="Kenyatta Avenue" />
             </Field>
-            <Field label="Error" error="Enter a 5-digit ZIP code.">
-              <Input defaultValue="941" />
+            <Field label="Error" error="Enter a 5-digit postal code.">
+              <Input defaultValue="00100" />
             </Field>
             <Field label="Disabled">
               <Input disabled defaultValue="Nairobi" />
@@ -492,8 +492,8 @@ export function Styleguide() {
               ]}
             />
             <div className="-mx-3">
-              <CheckRow checked={check} onChange={setCheck} label="Extra cheese" aside="+KSh 1.00" />
-              <CheckRow checked={false} onChange={() => {}} label="Smoked bacon (disabled)" aside="+KSh 1.75" disabled />
+              <CheckRow checked={check} onChange={setCheck} label="Extra cheese" aside="+KSh 50.00" />
+              <CheckRow checked={false} onChange={() => {}} label="Smoked bacon (disabled)" aside="+KSh 90.00" disabled />
             </div>
             <div className="flex flex-col gap-3">
               <FormMessage tone="error">We could not reach the kitchen. Check your connection and try again.</FormMessage>
@@ -567,8 +567,8 @@ export function Styleguide() {
           <div className="grid gap-6 lg:grid-cols-2">
             <EmptyState icon={<ShoppingBag aria-hidden />} title="Your cart is empty" body="Pick a craving from the menu and it will show up here." action={<Button variant="leaf">Browse the menu</Button>} />
             <div className="flex flex-col gap-4">
-              <FreeDeliveryMeter subtotal={18.5} />
-              <FreeDeliveryMeter subtotal={34} />
+              <FreeDeliveryMeter subtotal={925} />
+              <FreeDeliveryMeter subtotal={1700} />
               <ToastPreview>Added Signature Smash Burger</ToastPreview>
               <Button variant="outline" size="sm" className="self-start" onClick={() => toast('This is a live toast.')}>
                 Show a toast
@@ -600,12 +600,12 @@ export function Styleguide() {
                   Not now
                 </Button>
                 <Button variant="sun" onClick={() => setModal(false)}>
-                  Add KSh 3 tip
+                  Add KSh 150 tip
                 </Button>
               </div>
             }
           >
-            <p className="text-[15px] text-muted">Every cent goes to your rider. You can change it at checkout.</p>
+            <p className="text-[15px] text-muted">Every shilling goes to your rider. You can change it at checkout.</p>
           </Modal>
           <Drawer open={drawer} onClose={() => setDrawer(false)} title="Drawer">
             <div className="p-6 text-[15px] text-muted">The cart and the mobile menu use this drawer.</div>

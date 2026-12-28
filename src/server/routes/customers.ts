@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { requireWrite, type AdminEnv } from '../auth/guard'
-import { requireDb, nowIso } from '../db/client'
+import { requireDb, nowIso, run } from '../db/client'
 import { jsonOk } from '../http/responses'
 import { ApiError, handleApiError } from '../http/errors'
 import * as customerRepo from '../customers/repository'
@@ -1019,6 +1019,29 @@ export function createPublicCustomerRoutes() {
     }
 
     return jsonOk({ suggestions, completionPercent: onboarding?.completionPercent ?? 0 })
+  })
+
+  // Customer submits pilot feedback for their website.
+  routes.post('/websites/:id/feedback', async (c) => {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    const website = await customerRepo.getWebsite(db, c.req.param('id'))
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const category = typeof body.category === 'string' ? body.category : 'general'
+    const rating = typeof body.rating === 'number' ? body.rating : null
+    if (rating !== null && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
+      throw new ApiError(400, 'bad_request', 'rating must be an integer between 1 and 5.')
+    }
+    const comment = typeof body.comment === 'string' ? body.comment.slice(0, 4000) : ''
+    const id = crypto.randomUUID()
+    const now = nowIso()
+    await run(db, `INSERT INTO pilot_feedback (id, lead_id, website_id, customer_id, category, rating, comment, submitted_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, website.leadId ?? null, website.id, customer.id, category, rating, comment, customer.id, now)
+    return jsonOk({ id }, { status: 201 })
   })
 
   routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown endpoint.') })

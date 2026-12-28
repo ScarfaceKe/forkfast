@@ -205,6 +205,7 @@ const BASELINE_TABLES = new Set([
   'website_pricing',
   'intelligence_settings',
   'pricing_config',
+  'pilot_expansion_controls',
 ])
 
 async function nonEmptyTables(db: D1Database): Promise<string[]> {

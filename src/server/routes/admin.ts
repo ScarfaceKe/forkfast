@@ -31,6 +31,7 @@ import { createResearchRoutes } from './research'
 import { createIntelligenceRoutes } from './intelligence'
 import { createSystemRoutes } from './system'
 import { createAdminRestaurantRoutes } from './restaurants'
+import { createPilotRoutes } from './pilot'
 import { leadStats } from '../leads/repository'
 import { readConfig } from '../config'
 import { all, first, parseJson, requireDb } from '../db/client'
@@ -339,6 +340,7 @@ routes.route('/megapay', createAdminMegaPayRoutes())
 routes.route('/commercial', createAdminCommercialRoutes())
 routes.route('/system', createSystemRoutes())
 routes.route('/restaurants', createAdminRestaurantRoutes())
+routes.route('/pilot', createPilotRoutes())
 
 routes.all('*', () => {
   throw new ApiError(404, 'not_found', 'Unknown admin endpoint.')

@@ -1840,5 +1840,68 @@ export const MIGRATIONS: Migration[] = [
       `UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND updated_by IS NULL`,
     ],
   },
+  {
+    version: 21,
+    name: 'pilot_operations',
+    statements: [
+      // Pilot candidate designation is kept in its own table so the lead record
+      // and its audit history stay untouched.
+      `CREATE TABLE IF NOT EXISTS pilot_candidates (
+        lead_id TEXT PRIMARY KEY REFERENCES leads (id) ON DELETE CASCADE,
+        pilot_status TEXT NOT NULL DEFAULT 'candidate' CHECK (pilot_status IN ('candidate', 'active', 'paused', 'completed', 'withdrawn')),
+        category_label TEXT,
+        notes TEXT,
+        designated_by TEXT,
+        designated_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS pilot_candidates_status ON pilot_candidates (pilot_status, updated_at DESC)`,
 
+      // Merchant feedback, stored against the correct tenant and customer.
+      `CREATE TABLE IF NOT EXISTS pilot_feedback (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        customer_id TEXT REFERENCES customers (id) ON DELETE SET NULL,
+        category TEXT NOT NULL,
+        rating INTEGER CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),
+        comment TEXT NOT NULL DEFAULT '',
+        submitted_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS pilot_feedback_website ON pilot_feedback (website_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS pilot_feedback_lead ON pilot_feedback (lead_id, created_at DESC)`,
+
+      // Structured pilot issue tracking.
+      `CREATE TABLE IF NOT EXISTS pilot_issues (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'other',
+        severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('critical', 'high', 'medium', 'low')),
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+        reported_by TEXT,
+        assigned_admin_id TEXT,
+        resolution TEXT,
+        reported_at TEXT NOT NULL,
+        resolved_at TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS pilot_issues_status ON pilot_issues (status, reported_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS pilot_issues_severity ON pilot_issues (severity, reported_at DESC)`,
+
+      // Pilot expansion control: single row, administrator approval required.
+      `CREATE TABLE IF NOT EXISTS pilot_expansion_controls (
+        id TEXT PRIMARY KEY CHECK (id = 'default'),
+        max_pilot_businesses INTEGER NOT NULL DEFAULT 5 CHECK (max_pilot_businesses >= 1 AND max_pilot_businesses <= 100),
+        approved_by TEXT,
+        approved_at TEXT,
+        notes TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+      `INSERT OR IGNORE INTO pilot_expansion_controls (id, max_pilot_businesses, updated_at) VALUES ('default', 5, datetime('now'))`,
+    ],
+  },
 ]

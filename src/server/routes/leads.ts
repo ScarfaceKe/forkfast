@@ -6,7 +6,7 @@ import { Hono } from 'hono'
 
 import { recordAudit } from '../audit/log'
 import { requireWrite, type AdminEnv } from '../auth/guard'
-import { all, requireDb } from '../db/client'
+import { all, first, nowIso, requireDb, run } from '../db/client'
 import { ApiError, handleApiError } from '../http/errors'
 import { jsonError, jsonOk } from '../http/responses'
 import { attachmentResponse, deleteAttachment, attachmentRow, storeAttachment } from '../leads/attachments'
@@ -276,6 +276,44 @@ export function createLeadRoutes(): Hono<AdminEnv> {
       request: c.req.raw,
     })
     return jsonOk({ note }, { status: 201 })
+  })
+
+  routes.post('/:id/pilot', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const lead = await getLead(db, c.req.param('id'))
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    const body = await readJson(c.req)
+    const pilotStatus = typeof body.pilotStatus === 'string' ? body.pilotStatus : 'candidate'
+    const allowed = ['candidate', 'active', 'paused', 'completed', 'withdrawn']
+    if (!allowed.includes(pilotStatus)) throw new ApiError(400, 'bad_request', 'Unknown pilot status.')
+    const now = nowIso()
+    if (body.candidate === false) {
+      await run(db, 'DELETE FROM pilot_candidates WHERE lead_id = ?', c.req.param('id'))
+    } else {
+      await run(
+        db,
+        `INSERT INTO pilot_candidates (lead_id, pilot_status, notes, designated_by, designated_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(lead_id) DO UPDATE SET pilot_status = excluded.pilot_status, notes = COALESCE(excluded.notes, pilot_candidates.notes), updated_at = excluded.updated_at`,
+        c.req.param('id'),
+        pilotStatus,
+        typeof body.notes === 'string' ? body.notes : null,
+        admin.id,
+        now,
+        now,
+      )
+    }
+    await recordAudit(db, {
+      action: 'lead.pilot_updated',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: c.req.param('id'),
+      metadata: { pilotStatus },
+      request: c.req.raw,
+    })
+    const row = await first<any>(db, 'SELECT * FROM pilot_candidates WHERE lead_id = ?', c.req.param('id'))
+    return jsonOk({ pilot: row })
   })
 
   routes.post('/:id/permission', requireWrite, async (c) => {

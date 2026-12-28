@@ -1,7 +1,63 @@
 {
   "entrypoint": "index.js",
   "compatibilityDate": "2026-09-29",
-  "modules": [{ "name": "index.js", "type": "esm", "path": "./dist/food_ordering/index.js" }],
+  "modules": [
+    {
+      "name": "index.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/index.js"
+    },
+    {
+      "name": "assets/adapter-n3Eh4TQ8.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/adapter-n3Eh4TQ8.js"
+    },
+    {
+      "name": "assets/client-CiEhW7FT.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/client-CiEhW7FT.js"
+    },
+    {
+      "name": "assets/errors-BpUYG183.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/errors-BpUYG183.js"
+    },
+    {
+      "name": "assets/leads-DEbQPYei.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/leads-DEbQPYei.js"
+    },
+    {
+      "name": "assets/progress-DxuyCQo9.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/progress-DxuyCQo9.js"
+    },
+    {
+      "name": "assets/repository-tu1BGj4t.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/repository-tu1BGj4t.js"
+    },
+    {
+      "name": "assets/rolldown-runtime-D3KUYPsf.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/rolldown-runtime-D3KUYPsf.js"
+    },
+    {
+      "name": "assets/service-B_BjAudi.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/service-B_BjAudi.js"
+    },
+    {
+      "name": "assets/service-Cit0nxm-.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/service-Cit0nxm-.js"
+    },
+    {
+      "name": "assets/worker-entry-kT1UvLrT.js",
+      "type": "esm",
+      "path": "./dist/food_ordering/assets/worker-entry-kT1UvLrT.js"
+    }
+  ],
   "assetsDirectory": "./dist/client",
   "spa": true
 }

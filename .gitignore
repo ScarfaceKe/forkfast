@@ -10,3 +10,4 @@ dist
 /artifacts/
 /*.png
 /tmp-*.mjs
+/freebuff-sites-build/

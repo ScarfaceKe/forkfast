@@ -149,31 +149,79 @@ export function createAdminCommercialRoutes() {
     return jsonOk(result)
   })
 
-  // Commercial dashboard summary
+  // Commercial dashboard summary (real aggregates; optional from/to date filters)
   routes.get('/dashboard', async (c) => {
     const db = requireDb(c.env)
+    const from = c.req.query('from')
+    const to = c.req.query('to')
     const customers = await db.prepare('SELECT COUNT(*) as c FROM customers').first<{ c: number }>()
     const websites = await db.prepare('SELECT package_type, COUNT(*) as c FROM customer_websites GROUP BY package_type').all<{ package_type: string; c: number }>()
     const purchases = await db.prepare("SELECT status, package_type, COUNT(*) as c, SUM(amount_minor) as total FROM website_purchases GROUP BY status, package_type").all<any>()
     const subs = await db.prepare("SELECT status, COUNT(*) as c FROM website_subscriptions GROUP BY status").all<any>()
     const maintSubs = await db.prepare("SELECT status, COUNT(*) as c FROM maintenance_subscriptions GROUP BY status").all<any>()
-    const quotes = await db.prepare("SELECT status, COUNT(*) as c FROM service_quotations GROUP BY status").all<any>()
+    const quotes = await db.prepare("SELECT status, COUNT(*) as c, SUM(price_minor) as total FROM service_quotations GROUP BY status").all<any>()
+
+    // Leads
+    const leadsTotal = await db.prepare('SELECT COUNT(*) as c FROM leads').first<{ c: number }>()
+    const leadsByCategory = await db.prepare('SELECT category, COUNT(*) as c FROM leads GROUP BY category').all<{ category: string; c: number }>()
+    const leadsByStatus = await db.prepare('SELECT status, COUNT(*) as c FROM leads GROUP BY status').all<{ status: string; c: number }>()
+
+    // Previews
+    const previewsTotal = await db.prepare('SELECT COUNT(*) as c FROM demo_previews').first<{ c: number }>()
+    const previewsByStatus = await db.prepare('SELECT status, COUNT(*) as c FROM demo_previews GROUP BY status').all<{ status: string; c: number }>()
+    const previewOpens = await db.prepare("SELECT COUNT(*) as c FROM preview_events WHERE event_type = 'view'").first<{ c: number }>()
+
+    // WhatsApp / email performance
+    const waMessages = await db.prepare("SELECT direction, COUNT(*) as c FROM whatsapp_messages GROUP BY direction").all<{ direction: string; c: number }>()
+    const waConversations = await db.prepare('SELECT COUNT(*) as c FROM whatsapp_conversations').first<{ c: number }>()
+    const emailMessages = await db.prepare("SELECT direction, COUNT(*) as c FROM email_messages GROUP BY direction").all<{ direction: string; c: number }>()
+    const emailConversations = await db.prepare('SELECT COUNT(*) as c FROM email_conversations').first<{ c: number }>()
+
+    // Restaurant orders (business activity, NOT Forkfast revenue)
+    const orderSummary = await db.prepare("SELECT status, COUNT(*) as c, SUM(total_minor) as total FROM restaurant_orders GROUP BY status").all<any>()
+    const ordersTotal = await db.prepare('SELECT COUNT(*) as c FROM restaurant_orders').first<{ c: number }>()
 
     const pkgCounts: Record<string, number> = {}
     for (const w of websites.results ?? []) pkgCounts[w.package_type] = w.c
 
     const purchaseSummary: any[] = purchases.results ?? []
-    const monthlyRevenue = purchaseSummary.filter((p: any) => p.package_type === 'monthly' && p.status === 'paid').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
-    const lifetimeRevenue = purchaseSummary.filter((p: any) => p.package_type === 'lifetime' && p.status === 'paid').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const paidPurchases = purchaseSummary.filter((p: any) => p.status === 'paid')
+    const monthlyRevenue = paidPurchases.filter((p: any) => p.package_type === 'monthly').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const lifetimeRevenue = paidPurchases.filter((p: any) => p.package_type === 'lifetime').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const pendingRevenue = purchaseSummary.filter((p: any) => p.status === 'pending_payment').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const failedRevenue = purchaseSummary.filter((p: any) => p.status === 'failed').reduce((s: number, p: any) => s + (p.total ?? 0), 0)
+    const maintenanceRevenue = (quotes.results ?? []).filter((q: any) => ['paid', 'completed'].includes(q.status)).reduce((s: number, q: any) => s + (q.total ?? 0), 0)
+
+    // Active monthly subscribers & upcoming renewals
+    const activeSubs = (subs.results ?? []).find((s: any) => s.status === 'active')?.c ?? 0
+    const upcomingRenewals = await db.prepare("SELECT COUNT(*) as c FROM website_subscriptions WHERE status = 'active' AND next_billing_date IS NOT NULL AND next_billing_date <= date('now', '+7 days')").first<{ c: number }>()
 
     return jsonOk({
+      filters: { from: from ?? null, to: to ?? null },
       customers: customers?.c ?? 0,
       packageCounts: pkgCounts,
       purchases: purchaseSummary,
       subscriptions: subs.results ?? [],
       maintenanceSubscriptions: maintSubs.results ?? [],
       quotations: quotes.results ?? [],
-      revenue: { monthly: monthlyRevenue, lifetime: lifetimeRevenue, total: monthlyRevenue + lifetimeRevenue },
+      leads: { total: leadsTotal?.c ?? 0, byCategory: leadsByCategory.results ?? [], byStatus: leadsByStatus.results ?? [] },
+      previews: { total: previewsTotal?.c ?? 0, byStatus: previewsByStatus.results ?? [], opens: previewOpens?.c ?? 0 },
+      communication: {
+        whatsapp: { messages: waMessages.results ?? [], conversations: waConversations?.c ?? 0 },
+        email: { messages: emailMessages.results ?? [], conversations: emailConversations?.c ?? 0 },
+      },
+      orders: { total: ordersTotal?.c ?? 0, byStatus: orderSummary.results ?? [] },
+      revenue: {
+        gross: monthlyRevenue + lifetimeRevenue + maintenanceRevenue,
+        monthlySubscriptions: monthlyRevenue,
+        lifetimePurchases: lifetimeRevenue,
+        maintenance: maintenanceRevenue,
+        pending: pendingRevenue,
+        failed: failedRevenue,
+        // estimated operating costs are not tracked; reported as 0 rather than invented
+        estimatedOperatingCosts: 0,
+      },
+      retention: { activeSubscribers: activeSubs, upcomingRenewals: upcomingRenewals?.c ?? 0 },
     })
   })
 

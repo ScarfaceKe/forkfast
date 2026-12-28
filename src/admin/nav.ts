@@ -1,5 +1,6 @@
 import {
   Activity,
+  BarChart3,
   Briefcase,
   Building2,
   CalendarClock,
@@ -58,6 +59,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { to: '/admin/quotations', label: 'Quotations', icon: FileText, stage: 8 },
       { to: '/admin/orders', label: 'Orders', icon: ShoppingBag, stage: 8 },
       { to: '/admin/payments', label: 'Payments', icon: Wallet, stage: 8 },
+      { to: '/admin/commercial', label: 'Commercial', icon: BarChart3 },
     ],
   },
   {

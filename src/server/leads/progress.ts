@@ -73,7 +73,7 @@ export async function computeLeadProgress(db: any, lead: any): Promise<LeadProgr
   const purchase = await first<any>(db, 'SELECT status, created_at, paid_at FROM website_purchases WHERE lead_id = ? ORDER BY created_at DESC LIMIT 1', leadId)
 
   // Website
-  const website = await first<any>(db, 'SELECT status, launched_at, updated_at FROM customer_websites WHERE lead_id = ? ORDER BY created_at DESC LIMIT 1', leadId)
+  const website = await first<any>(db, 'SELECT id, status, launched_at, updated_at FROM customer_websites WHERE lead_id = ? ORDER BY created_at DESC LIMIT 1', leadId)
   const onboarding = website ? await first<any>(db, 'SELECT status, completion_percent FROM onboarding_submissions WHERE website_id = ?', website.id) : null
 
   // Determine completed stage indices (0-based)
@@ -148,7 +148,10 @@ export async function computeLeadProgress(db: any, lead: any): Promise<LeadProgr
   else if (website && website.status === 'suspended') { status = 'failed'; blocker = 'Website suspended'; nextAction = 'Review suspension'; stalledClass = 'admin' }
 
   // Next action logic
-  if (!preview) {
+  if (website && website.status === 'live') {
+    nextAction = 'Completed'
+    status = 'completed'
+  } else if (!preview) {
     nextAction = 'Generate website preview'
     status = 'in_progress'
   } else if (!hasOutbound) {
@@ -174,9 +177,6 @@ export async function computeLeadProgress(db: any, lead: any): Promise<LeadProgr
     if (website.status === 'awaiting_customer_approval') { nextAction = 'Await customer approval'; status = 'waiting_customer'; stalledClass = 'customer' }
     else if (website.status === 'awaiting_customer_info' || website.status === 'onboarding_started') { nextAction = 'Complete onboarding'; status = 'waiting_customer'; stalledClass = 'customer' }
     else { nextAction = 'Complete provisioning'; status = 'in_progress' }
-  } else if (website && website.status === 'live') {
-    nextAction = 'Completed'
-    status = 'completed'
   }
 
   // Stalled detection by time in current stage

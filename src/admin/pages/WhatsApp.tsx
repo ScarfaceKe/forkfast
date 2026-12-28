@@ -133,19 +133,25 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
 
   const serviceConnect = async () => {
     setServiceBusy(true)
-    await adminPost('/api/admin/whatsapp/service/connect', {})
+    setError(null)
+    const res = await adminPost('/api/admin/whatsapp/service/connect', {})
+    if (!res.ok) setError(res.message)
     await load()
     setServiceBusy(false)
   }
   const serviceDisconnect = async () => {
     setServiceBusy(true)
-    await adminPost('/api/admin/whatsapp/service/disconnect', {})
+    setError(null)
+    const res = await adminPost('/api/admin/whatsapp/service/disconnect', {})
+    if (!res.ok) setError(res.message)
     await load()
     setServiceBusy(false)
   }
   const serviceLogout = async () => {
     setServiceBusy(true)
-    await adminPost('/api/admin/whatsapp/service/logout', {})
+    setError(null)
+    const res = await adminPost('/api/admin/whatsapp/service/logout', {})
+    if (!res.ok) setError(res.message)
     setPairingCode(null)
     await load()
     setServiceBusy(false)
@@ -153,8 +159,10 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const requestPairingCode = async () => {
     if (!pairingPhone) return
     setServiceBusy(true)
+    setError(null)
     const res = await adminPost<{ code: string | null }>('/api/admin/whatsapp/service/pairing-code', { phoneNumber: pairingPhone })
     if (res.ok) setPairingCode(res.data.code)
+    else setError(res.message)
     await load()
     setServiceBusy(false)
   }

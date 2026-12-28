@@ -70,6 +70,13 @@ describe('lead API authorization', () => {
     }
   })
 
+  it('serves the sales journey progress endpoint ahead of the lead id route', async () => {
+    const response = await call('owner', '/leads/progress?limit=5')
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { data: { items: unknown[] } }
+    expect(Array.isArray(body.data.items)).toBe(true)
+  })
+
   it('refuses writes from a read-only viewer', async () => {
     const response = await call('viewer', '/leads', json(leadBody()))
     expect(response.status).toBe(403)

@@ -129,6 +129,15 @@ export function createLeadRoutes(): Hono<AdminEnv> {
     return jsonOk({ lead }, { status: 201 })
   })
 
+  // Sales journey progress. Registered before /:id so "progress" is not read as a lead id.
+  routes.get('/progress', async (c) => {
+    const db = requireDb(c.env)
+    const { listLeadProgress } = await import('../leads/progress')
+    const limit = Math.max(1, Math.min(Number(c.req.query('limit') ?? 100) || 100, 500))
+    const items = await listLeadProgress(db, limit)
+    return jsonOk({ items })
+  })
+
   // --- One lead -----------------------------------------------------------
   routes.get('/:id', async (c) => {
     const lead = await getLead(requireDb(c.env), c.req.param('id'))
@@ -387,15 +396,6 @@ export function createLeadRoutes(): Hono<AdminEnv> {
       request: c.req.raw,
     })
     return jsonOk({ deleted: true })
-  })
-
-  // Sales journey progress
-  routes.get('/progress', async (c) => {
-    const db = requireDb(c.env)
-    const { listLeadProgress } = await import('../leads/progress')
-    const limit = Math.max(1, Math.min(Number(c.req.query('limit') ?? 100) || 100, 500))
-    const items = await listLeadProgress(db, limit)
-    return jsonOk({ items })
   })
 
   routes.get('/:id/progress', async (c) => {

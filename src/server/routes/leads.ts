@@ -389,6 +389,27 @@ export function createLeadRoutes(): Hono<AdminEnv> {
     return jsonOk({ deleted: true })
   })
 
+  // Sales journey progress
+  routes.get('/progress', async (c) => {
+    const db = requireDb(c.env)
+    const { listLeadProgress } = await import('../leads/progress')
+    const limit = Math.max(1, Math.min(Number(c.req.query('limit') ?? 100) || 100, 500))
+    const items = await listLeadProgress(db, limit)
+    return jsonOk({ items })
+  })
+
+  routes.get('/:id/progress', async (c) => {
+    const db = requireDb(c.env)
+    const lead = await getLead(db, c.req.param('id'))
+    if (!lead) throw new ApiError(404, 'not_found', 'Lead not found.')
+    const { computeLeadProgress } = await import('../leads/progress')
+    // attach channels
+    const channels = await all<any>(db, 'SELECT kind, value, normalized FROM lead_contact_channels WHERE lead_id = ?', lead.id)
+    ;(lead as any).channels = channels
+    const item = await computeLeadProgress(db, lead)
+    return jsonOk({ item })
+  })
+
   routes.all('*', () => {
     throw new ApiError(404, 'not_found', 'Unknown lead endpoint.')
   })

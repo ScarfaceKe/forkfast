@@ -38,6 +38,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { to: '/admin/intelligence', label: 'Intelligence engine', icon: Sparkles },
       { to: '/admin/leads', label: 'Leads', icon: Inbox },
+      { to: '/admin/sales-journey', label: 'Sales journey', icon: Activity },
       { to: '/admin/research', label: 'Research', icon: Search },
       { to: '/admin/email', label: 'Email & conversations', icon: Mail },
       { to: '/admin/demo', label: 'Demo Studio', icon: Briefcase, stage: 7 },

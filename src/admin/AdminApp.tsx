@@ -23,6 +23,7 @@ import { ResearchReportPage } from './pages/ResearchReport'
 import { IntelligencePage } from './pages/Intelligence'
 import { Customers } from './pages/Customers'
 import { CommercialPage } from './pages/Commercial'
+import { SalesJourneyPage } from './pages/SalesJourney'
 import { SystemHealthPage } from './pages/SystemHealth'
 
 type SessionState =
@@ -68,6 +69,7 @@ export function AdminApp() {
         <Route path="/admin/pricing" element={<PricingPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/customers" element={<Customers />} />
         <Route path="/admin/commercial" element={<CommercialPage />} />
+        <Route path="/admin/sales-journey" element={<SalesJourneyPage />} />
         <Route path="/admin/conversations" element={<EmailPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/follow-ups" element={<EmailPage canWrite={state.session.canWrite} />} />
         <Route

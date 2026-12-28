@@ -154,22 +154,43 @@ export function createAdminCommercialRoutes() {
     const db = requireDb(c.env)
     const from = c.req.query('from')
     const to = c.req.query('to')
+    const startUtc = from ? new Date(`${from}T00:00:00+03:00`).toISOString() : null
+    let endUtcExclusive: string | null = null
+    if (to) {
+      const d = new Date(`${to}T00:00:00+03:00`)
+      d.setUTCDate(d.getUTCDate() + 1)
+      endUtcExclusive = d.toISOString()
+    }
+    const dateSql = (col: string) => {
+      const parts: string[] = []
+      const params: any[] = []
+      if (startUtc) { parts.push(`${col} >= ?`); params.push(startUtc) }
+      if (endUtcExclusive) { parts.push(`${col} < ?`); params.push(endUtcExclusive) }
+      return { clause: parts.length ? ` AND ${parts.join(' AND ')}` : '', params }
+    }
     const customers = await db.prepare('SELECT COUNT(*) as c FROM customers').first<{ c: number }>()
     const websites = await db.prepare('SELECT package_type, COUNT(*) as c FROM customer_websites GROUP BY package_type').all<{ package_type: string; c: number }>()
-    const purchases = await db.prepare("SELECT status, package_type, COUNT(*) as c, SUM(amount_minor) as total FROM website_purchases GROUP BY status, package_type").all<any>()
-    const subs = await db.prepare("SELECT status, COUNT(*) as c FROM website_subscriptions GROUP BY status").all<any>()
-    const maintSubs = await db.prepare("SELECT status, COUNT(*) as c FROM maintenance_subscriptions GROUP BY status").all<any>()
-    const quotes = await db.prepare("SELECT status, COUNT(*) as c, SUM(price_minor) as total FROM service_quotations GROUP BY status").all<any>()
+    const pDate = dateSql('created_at')
+    const purchases = await db.prepare(`SELECT status, package_type, COUNT(*) as c, SUM(amount_minor) as total FROM website_purchases WHERE 1=1${pDate.clause} GROUP BY status, package_type`).bind(...pDate.params).all<any>()
+    const sDate = dateSql('created_at')
+    const subs = await db.prepare(`SELECT status, COUNT(*) as c FROM website_subscriptions WHERE 1=1${sDate.clause} GROUP BY status`).bind(...sDate.params).all<any>()
+    const mDate = dateSql('created_at')
+    const maintSubs = await db.prepare(`SELECT status, COUNT(*) as c FROM maintenance_subscriptions WHERE 1=1${mDate.clause} GROUP BY status`).bind(...mDate.params).all<any>()
+    const qDate = dateSql('created_at')
+    const quotes = await db.prepare(`SELECT status, COUNT(*) as c, SUM(price_minor) as total FROM service_quotations WHERE 1=1${qDate.clause} GROUP BY status`).bind(...qDate.params).all<any>()
 
     // Leads
-    const leadsTotal = await db.prepare('SELECT COUNT(*) as c FROM leads').first<{ c: number }>()
-    const leadsByCategory = await db.prepare('SELECT category, COUNT(*) as c FROM leads GROUP BY category').all<{ category: string; c: number }>()
-    const leadsByStatus = await db.prepare('SELECT status, COUNT(*) as c FROM leads GROUP BY status').all<{ status: string; c: number }>()
+    const lDate = dateSql('created_at')
+    const leadsTotal = await db.prepare(`SELECT COUNT(*) as c FROM leads WHERE 1=1${lDate.clause}`).bind(...lDate.params).first<{ c: number }>()
+    const leadsByCategory = await db.prepare(`SELECT category, COUNT(*) as c FROM leads WHERE 1=1${lDate.clause} GROUP BY category`).bind(...lDate.params).all<{ category: string; c: number }>()
+    const leadsByStatus = await db.prepare(`SELECT status, COUNT(*) as c FROM leads WHERE 1=1${lDate.clause} GROUP BY status`).bind(...lDate.params).all<{ status: string; c: number }>()
 
     // Previews
-    const previewsTotal = await db.prepare('SELECT COUNT(*) as c FROM demo_previews').first<{ c: number }>()
-    const previewsByStatus = await db.prepare('SELECT status, COUNT(*) as c FROM demo_previews GROUP BY status').all<{ status: string; c: number }>()
-    const previewOpens = await db.prepare("SELECT COUNT(*) as c FROM preview_events WHERE event_type = 'view'").first<{ c: number }>()
+    const pvDate = dateSql('created_at')
+    const previewsTotal = await db.prepare(`SELECT COUNT(*) as c FROM demo_previews WHERE 1=1${pvDate.clause}`).bind(...pvDate.params).first<{ c: number }>()
+    const previewsByStatus = await db.prepare(`SELECT status, COUNT(*) as c FROM demo_previews WHERE 1=1${pvDate.clause} GROUP BY status`).bind(...pvDate.params).all<{ status: string; c: number }>()
+    const peDate = dateSql('created_at')
+    const previewOpens = await db.prepare(`SELECT COUNT(*) as c FROM preview_events WHERE event_type = 'view'${peDate.clause}`).bind(...peDate.params).first<{ c: number }>()
 
     // WhatsApp / email performance
     const waMessages = await db.prepare("SELECT direction, COUNT(*) as c FROM whatsapp_messages GROUP BY direction").all<{ direction: string; c: number }>()
@@ -178,8 +199,9 @@ export function createAdminCommercialRoutes() {
     const emailConversations = await db.prepare('SELECT COUNT(*) as c FROM email_conversations').first<{ c: number }>()
 
     // Restaurant orders (business activity, NOT Forkfast revenue)
-    const orderSummary = await db.prepare("SELECT status, COUNT(*) as c, SUM(total_minor) as total FROM restaurant_orders GROUP BY status").all<any>()
-    const ordersTotal = await db.prepare('SELECT COUNT(*) as c FROM restaurant_orders').first<{ c: number }>()
+    const oDate = dateSql('created_at')
+    const orderSummary = await db.prepare(`SELECT status, COUNT(*) as c, SUM(total_minor) as total FROM restaurant_orders WHERE 1=1${oDate.clause} GROUP BY status`).bind(...oDate.params).all<any>()
+    const ordersTotal = await db.prepare(`SELECT COUNT(*) as c FROM restaurant_orders WHERE 1=1${oDate.clause}`).bind(...oDate.params).first<{ c: number }>()
 
     const pkgCounts: Record<string, number> = {}
     for (const w of websites.results ?? []) pkgCounts[w.package_type] = w.c

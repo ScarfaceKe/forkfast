@@ -1837,7 +1837,7 @@ export const MIGRATIONS: Migration[] = [
     version: 20,
     name: 'enable_auto_communication_by_default',
     statements: [
-      `UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND auto_communication_enabled = 0`,
+      `UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND updated_by IS NULL`,
     ],
   },
 

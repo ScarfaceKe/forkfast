@@ -10,10 +10,11 @@ import type { Env } from '../env'
 import { getLead } from '../leads/repository'
 import * as demoRepo from '../demo/repository'
 import { generatePreview, regeneratePreview } from '../demo/service'
-import { createDraft as createEmailDraft, emailPermission } from '../email/service'
-import { createDraft as createWhatsAppDraft, whatsappPermission } from '../whatsapp/service'
+import { approveFollowup, approveMessage as approveEmailMessage, createDraft as createEmailDraft, emailPermission, queueMessageSend as queueEmailSend, scheduleFollowup as scheduleEmailFollowup } from '../email/service'
+import { approveMessage as approveWhatsAppMessage, createDraft as createWhatsAppDraft, ensureConversation as ensureWhatsAppConversation, queueMessageSend as queueWhatsAppSend, scheduleFollowupSequence as scheduleWhatsAppFollowups, whatsappPermission } from '../whatsapp/service'
 import { readIntelligenceSettings } from './settings'
 import { productForLabel } from './foods'
+import { phoneToJid } from '../../shared/whatsapp'
 import { runPreviewQualityChecks } from './quality'
 import { recordOutcome, savePreviewQualityCheck } from './repository'
 
@@ -236,6 +237,23 @@ export async function attachPreviewToDrafts(
             aiGenerated: true,
           })
           communicationDraftsCreated.push(`email:${draft.id}`)
+          if (autoCommunicationEnabled) {
+            try {
+              const approved = await approveEmailMessage(db, 'system', draft.id)
+              await queueEmailSend(env, db, 'system', approved.id)
+              const followupBody = `Hi ${businessName} team,\n\nJust checking whether you had a chance to view the website preview: ${url}\n\nHappy to answer any questions. No obligation.\n\nForkfast`
+              for (let i = 0; i < 2; i += 1) {
+                try {
+                  const followup = await scheduleEmailFollowup(db, 'system', draft.conversationId, { body: followupBody })
+                  await approveFollowup(db, 'system', followup.followupId)
+                } catch {
+                  // Permission, suppression or limit checks may block a follow-up.
+                }
+              }
+            } catch {
+              // Draft remains for manual review if auto-send is blocked.
+            }
+          }
         } catch {
           // The research draft still carries the prepared message.
         }
@@ -264,6 +282,16 @@ export async function attachPreviewToDrafts(
             aiGenerated: true,
           })
           communicationDraftsCreated.push(`whatsapp:${draft.id}`)
+          if (autoCommunicationEnabled) {
+            try {
+              const approved = await approveWhatsAppMessage(db, 'system', draft.id)
+              await queueWhatsAppSend(db, 'system', approved.id)
+              const conversation = await ensureWhatsAppConversation(db, leadId, whatsAppPhone, phoneToJid(whatsAppPhone))
+              await scheduleWhatsAppFollowups(db, 'system', conversation.id, leadId)
+            } catch {
+              // Draft remains for manual review if auto-send is blocked.
+            }
+          }
         } catch {
           // The research draft still carries the prepared message.
         }

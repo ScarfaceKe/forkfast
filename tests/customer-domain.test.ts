@@ -26,7 +26,7 @@ let adminRoutes: ReturnType<typeof createAdminRoutes>
 let publicRoutes: ReturnType<typeof createPublicCustomerRoutes>
 
 beforeAll(async () => {
-  context = await createTestEnv({ MPESA_TEST_MODE: 'true' } as any)
+  context = await createTestEnv({ MPESA_TEST_MODE: 'true', APP_ORIGIN: origin } as any)
   origin = context.env.APP_ORIGIN || origin
   await runMigrations(context.env.DB!)
   adminRoutes = createAdminRoutes({ resolve: async () => ({ status: 'authorized', admin: owner }) })

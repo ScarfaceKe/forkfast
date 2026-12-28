@@ -14,7 +14,7 @@ export const DEFAULT_INTELLIGENCE_SETTINGS = {
   engineEnabled: true,
   researchEnabled: true,
   autoPreviewEnabled: true,
-  autoCommunicationEnabled: false,
+  autoCommunicationEnabled: true,
   allowPaidAi: false,
   researchFrequencyMinutes: 720,
   maxAttempts: 3,

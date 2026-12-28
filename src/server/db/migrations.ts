@@ -1036,7 +1036,7 @@ export const MIGRATIONS: Migration[] = [
         engine_enabled INTEGER NOT NULL DEFAULT 1 CHECK (engine_enabled IN (0, 1)),
         research_enabled INTEGER NOT NULL DEFAULT 1 CHECK (research_enabled IN (0, 1)),
         auto_preview_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_preview_enabled IN (0, 1)),
-        auto_communication_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_communication_enabled IN (0, 1)),
+        auto_communication_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_communication_enabled IN (0, 1)),
         allow_paid_ai INTEGER NOT NULL DEFAULT 0 CHECK (allow_paid_ai IN (0, 1)),
         research_frequency_minutes INTEGER NOT NULL DEFAULT 720 CHECK (research_frequency_minutes >= 5 AND research_frequency_minutes <= 43200),
         max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts >= 1 AND max_attempts <= 10),
@@ -1831,6 +1831,13 @@ export const MIGRATIONS: Migration[] = [
         updated_at TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS customer_website_staff_website ON customer_website_staff (website_id, role, status)`,
+    ],
+  },
+  {
+    version: 20,
+    name: 'enable_auto_communication_by_default',
+    statements: [
+      `UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND auto_communication_enabled = 0`,
     ],
   },
 

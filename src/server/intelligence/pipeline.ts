@@ -217,8 +217,17 @@ export async function attachPreviewToDrafts(
 
   // Email draft in the existing email system, only with documented permission.
   const emailAddress = lead.channels.find((channel) => channel.kind === 'email')?.value
-  if (emailAddress) {
-    const permission = await emailPermission(db, leadId)
+  const whatsAppPhone = lead.channels.find((channel) => channel.kind === 'whatsapp')?.value
+
+  // A lead is contacted through WhatsApp OR email, never both. Prefer WhatsApp
+  // when both channels are permitted; otherwise use whichever is available.
+  const emailPermissionResult = emailAddress ? await emailPermission(db, leadId) : { ok: false, detail: '' }
+  const whatsAppPermissionResult = whatsAppPhone ? await whatsappPermission(db, leadId) : { ok: false, detail: '' }
+  const useWhatsApp = Boolean(whatsAppPhone && whatsAppPermissionResult.ok)
+  const useEmail = !useWhatsApp && Boolean(emailAddress && emailPermissionResult.ok)
+
+  if (useEmail && emailAddress) {
+    const permission = emailPermissionResult
     if (permission.ok) {
       const existing = await first<{ id: string }>(
         db,
@@ -262,9 +271,8 @@ export async function attachPreviewToDrafts(
   }
 
   // WhatsApp draft in the existing WhatsApp system, only with documented permission.
-  const whatsAppPhone = lead.channels.find((channel) => channel.kind === 'whatsapp')?.value
-  if (whatsAppPhone) {
-    const permission = await whatsappPermission(db, leadId)
+  if (useWhatsApp && whatsAppPhone) {
+    const permission = whatsAppPermissionResult
     if (permission.ok) {
       const existing = await first<{ id: string }>(
         db,

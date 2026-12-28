@@ -282,6 +282,8 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
   const [message, setMessage] = useState('')
   const [newItem, setNewItem] = useState({ name: '', price: '', description: '', category: '', variant: '', extra: '' })
   const [maint, setMaint] = useState({ subject: '', message: '' })
+  const [analyticsFrom, setAnalyticsFrom] = useState('')
+  const [analyticsTo, setAnalyticsTo] = useState('')
 
   const auth = { Authorization: `Bearer ${token}` }
   const call = async (path: string, init: RequestInit = {}) => {
@@ -292,7 +294,11 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
   }
   const load = async () => {
     try {
-      const [m, o, b, r, s, c, st, a] = await Promise.all([call('/menu'), call('/orders'), call('/subscription'), call('/maintenance'), call('/order-settings'), call('/categories'), call('/staff'), call('/analytics')])
+      const analyticsQs = new URLSearchParams()
+      if (analyticsFrom) analyticsQs.set('from', analyticsFrom)
+      if (analyticsTo) analyticsQs.set('to', analyticsTo)
+      const analyticsPath = analyticsQs.toString() ? `/analytics?${analyticsQs}` : '/analytics'
+      const [m, o, b, r, s, c, st, a] = await Promise.all([call('/menu'), call('/orders'), call('/subscription'), call('/maintenance'), call('/order-settings'), call('/categories'), call('/staff'), call(analyticsPath)])
       setMenu(m.items || []); setOrders(o.orders || []); setBilling(b); setRequests(r.requests || []); setSettings(s.settings); setCategories(c.categories || []); setStaff(st.staff || []); setAnalytics(a.analytics)
     } catch (e: any) { setMessage(e.message) }
   }
@@ -466,6 +472,11 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
       {analytics && (
         <div className="bg-white p-6 rounded-lg shadow">
           <h2 className="text-xl font-semibold mb-3">Basic analytics</h2>
+          <div className="flex flex-wrap gap-2 mb-3">
+            <input type="date" className="border p-1 rounded" value={analyticsFrom} onChange={e => setAnalyticsFrom(e.target.value)} />
+            <input type="date" className="border p-1 rounded" value={analyticsTo} onChange={e => setAnalyticsTo(e.target.value)} />
+            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" onClick={load}>Apply</button>
+          </div>
           <p className="text-sm">Orders: {analytics.totalOrders} · Paid: {analytics.paidOrders} · Pending: {analytics.pendingOrders}</p>
           <p className="text-sm">Revenue: KSh {(analytics.revenueMinor / 100).toLocaleString()} · Average order: KSh {(analytics.averageOrderMinor / 100).toLocaleString()}</p>
           {analytics.topItems?.length > 0 && (

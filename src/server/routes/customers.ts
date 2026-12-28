@@ -709,7 +709,9 @@ export function createPublicCustomerRoutes() {
 
   routes.get('/websites/:id/analytics', async (c) => {
     const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
-    return jsonOk({ analytics: await orders.getAnalytics(db, website.id) })
+    const from = c.req.query('from') || undefined
+    const to = c.req.query('to') || undefined
+    return jsonOk({ analytics: await orders.getAnalytics(db, website.id, from, to) })
   })
 
   routes.get('/websites/:id/order-settings', async (c) => {

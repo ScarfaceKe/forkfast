@@ -526,19 +526,40 @@ export interface WebsiteAnalytics {
   topItems: { name: string; quantity: number; revenueMinor: number }[]
 }
 
-export async function getAnalytics(db: D1Database, websiteId: string): Promise<WebsiteAnalytics> {
+function nairobiBoundaries(from?: string, to?: string): { startUtc: string | null; endUtcExclusive: string | null } {
+  // Convert Africa/Nairobi (UTC+3) calendar dates to UTC ISO boundaries.
+  const startUtc = from ? new Date(`${from}T00:00:00+03:00`).toISOString() : null
+  let endUtcExclusive: string | null = null
+  if (to) {
+    // day after to
+    const d = new Date(`${to}T00:00:00+03:00`)
+    d.setUTCDate(d.getUTCDate() + 1)
+    endUtcExclusive = d.toISOString()
+  }
+  return { startUtc, endUtcExclusive }
+}
+
+export async function getAnalytics(db: D1Database, websiteId: string, from?: string, to?: string): Promise<WebsiteAnalytics> {
+  const { startUtc, endUtcExclusive } = nairobiBoundaries(from, to)
+  const dateClause = startUtc || endUtcExclusive
+    ? ` AND ${startUtc ? 'created_at >= ?' : '1=1'}${endUtcExclusive ? ' AND created_at < ?' : ''}`
+    : ''
+  const dateParams: any[] = []
+  if (startUtc) dateParams.push(startUtc)
+  if (endUtcExclusive) dateParams.push(endUtcExclusive)
+
   const summary = await first<any>(db, `SELECT
     COUNT(*) AS total_orders,
     COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_orders,
     COALESCE(SUM(CASE WHEN payment_status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_orders,
     COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN total_minor ELSE 0 END), 0) AS revenue_minor,
     COALESCE(AVG(total_minor), 0) AS average_order_minor
-    FROM restaurant_orders WHERE website_id = ?`, websiteId)
-  const statusRows = await all<any>(db, 'SELECT status, COUNT(*) AS count FROM restaurant_orders WHERE website_id = ? GROUP BY status ORDER BY status', websiteId)
+    FROM restaurant_orders WHERE website_id = ?${dateClause}`, websiteId, ...dateParams)
+  const statusRows = await all<any>(db, `SELECT status, COUNT(*) AS count FROM restaurant_orders WHERE website_id = ?${dateClause} GROUP BY status ORDER BY status`, websiteId, ...dateParams)
   const topRows = await all<any>(db, `SELECT i.name AS name, COALESCE(SUM(i.quantity), 0) AS quantity, COALESCE(SUM(i.line_total_minor), 0) AS revenue_minor
     FROM restaurant_order_items i JOIN restaurant_orders o ON o.id = i.order_id
-    WHERE o.website_id = ? AND o.payment_status = 'paid'
-    GROUP BY i.name ORDER BY revenue_minor DESC LIMIT 5`, websiteId)
+    WHERE o.website_id = ? AND o.payment_status = 'paid'${dateClause.replace('created_at', 'o.created_at')}
+    GROUP BY i.name ORDER BY revenue_minor DESC LIMIT 5`, websiteId, ...dateParams)
   return {
     totalOrders: Number(summary?.total_orders ?? 0),
     paidOrders: Number(summary?.paid_orders ?? 0),

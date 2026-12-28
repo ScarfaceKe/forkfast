@@ -1036,7 +1036,7 @@ export const MIGRATIONS: Migration[] = [
         engine_enabled INTEGER NOT NULL DEFAULT 1 CHECK (engine_enabled IN (0, 1)),
         research_enabled INTEGER NOT NULL DEFAULT 1 CHECK (research_enabled IN (0, 1)),
         auto_preview_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_preview_enabled IN (0, 1)),
-        auto_communication_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_communication_enabled IN (0, 1)),
+        auto_communication_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_communication_enabled IN (0, 1)),
         allow_paid_ai INTEGER NOT NULL DEFAULT 0 CHECK (allow_paid_ai IN (0, 1)),
         research_frequency_minutes INTEGER NOT NULL DEFAULT 720 CHECK (research_frequency_minutes >= 5 AND research_frequency_minutes <= 43200),
         max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts >= 1 AND max_attempts <= 10),
@@ -1555,7 +1555,7 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE website_pricing ADD COLUMN domain_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN third_party_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN lifetime_price_minor INTEGER NOT NULL DEFAULT 3000000`,
-      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 500000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
+      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 300000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
 
       // --- Price change audit ----------------------------------------------
       `CREATE TABLE IF NOT EXISTS pricing_audit (
@@ -1572,344 +1572,458 @@ export const MIGRATIONS: Migration[] = [
 
   {
     version: 15,
-    name: 'default_maintenance_fee',
+    name: 'maintenance_policy_and_requests',
     statements: [
-      // The first migration inserted the pricing row with a zero monthly fee.
-      // Set the default monthly fee to KSh 5,000 only when an administrator
-      // has never edited the row, so deliberate custom values are kept.
-      `UPDATE website_pricing SET maintenance_monthly_minor = 500000, updated_at = datetime('now') WHERE id = 'default' AND maintenance_monthly_minor = 0 AND updated_by IS NULL`,
+      // --- Extend service_quotations for maintenance/support requests -------
+      `ALTER TABLE service_quotations ADD COLUMN request_type TEXT NOT NULL DEFAULT 'custom' CHECK (request_type IN ('maintenance', 'support', 'redesign', 'feature', 'integration', 'custom'))`,
+      `ALTER TABLE service_quotations ADD COLUMN chargeable INTEGER NOT NULL DEFAULT 1 CHECK (chargeable IN (0, 1))`,
+      `ALTER TABLE service_quotations ADD COLUMN package_type_at_request TEXT`,
+      `CREATE INDEX IF NOT EXISTS service_quotes_request_type ON service_quotations (request_type, created_at DESC)`,
     ],
-  },
+    },
+
   {
     version: 16,
-    name: 'security_backup_monitoring',
+    name: 'merchant_self_service',
     statements: [
-      // Persistent rate limiting (replaces per-isolate memory only).
-      `CREATE TABLE IF NOT EXISTS auth_rate_limits (
-        bucket_key TEXT PRIMARY KEY,
-        count INTEGER NOT NULL DEFAULT 0,
-        reset_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      // Server-side logout revocation for administrator session tokens.
-      `CREATE TABLE IF NOT EXISTS admin_session_revocations (
-        jti TEXT PRIMARY KEY,
-        admin_id TEXT NOT NULL,
-        expires_at TEXT NOT NULL,
-        revoked_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS admin_session_revocations_admin ON admin_session_revocations (admin_id)`,
-      // OTP attempt counter (column added to the existing OTP table).
-      `ALTER TABLE customer_otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`,
-      // Incidents with fingerprint de-duplication so one open issue alerts once.
-      `CREATE TABLE IF NOT EXISTS system_incidents (
-        id TEXT PRIMARY KEY,
-        fingerprint TEXT NOT NULL,
-        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),
-        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
-        title TEXT NOT NULL,
-        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
-        occurrences INTEGER NOT NULL DEFAULT 1,
-        first_seen_at TEXT NOT NULL,
-        last_seen_at TEXT NOT NULL,
-        resolved_at TEXT,
-        resolved_by TEXT,
-        alert_status TEXT NOT NULL DEFAULT 'recorded',
-        alerted_at TEXT
-      )`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS system_incidents_open_fp ON system_incidents (fingerprint) WHERE status = 'open'`,
-      `CREATE INDEX IF NOT EXISTS system_incidents_status ON system_incidents (status, first_seen_at DESC)`,
-      // Security-relevant operational events (no secrets are stored).
-      `CREATE TABLE IF NOT EXISTS security_events (
-        id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),
-        summary TEXT NOT NULL,
-        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
-        created_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS security_events_kind ON security_events (kind, created_at DESC)`,
-      // Backup run history and verification evidence.
-      `CREATE TABLE IF NOT EXISTS backup_runs (
-        id TEXT PRIMARY KEY,
-        status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
-        storage_key TEXT,
-        checksum TEXT,
-        size_bytes INTEGER,
-        table_count INTEGER,
-        row_count INTEGER,
-        verification TEXT,
-        error TEXT,
-        triggered_by TEXT,
-        started_at TEXT NOT NULL,
-        finished_at TEXT,
-        verified_at TEXT,
-        pruned_at TEXT
-      )`,
-      `CREATE INDEX IF NOT EXISTS backup_runs_status ON backup_runs (status, started_at DESC)`,
-      // Aggregated API request metrics per minute, grouped by path family.
-      `CREATE TABLE IF NOT EXISTS api_request_buckets (
-        bucket_start TEXT NOT NULL,
-        path_group TEXT NOT NULL,
-        status_class TEXT NOT NULL,
-        count INTEGER NOT NULL DEFAULT 0,
-        duration_ms_total INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (bucket_start, path_group, status_class)
-      )`,
-      `CREATE INDEX IF NOT EXISTS api_request_buckets_start ON api_request_buckets (bucket_start)`,
-      // Restaurant team roles (owner/manager/staff/kitchen/delivery) scoped to one tenant.
-      `CREATE TABLE IF NOT EXISTS restaurant_members (
-        id TEXT PRIMARY KEY,
-        restaurant_id TEXT NOT NULL REFERENCES restaurants (id) ON DELETE CASCADE,
-        user_ref TEXT NOT NULL,
-        role TEXT NOT NULL CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),
-        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE (restaurant_id, user_ref)
-      )`,
-      `CREATE INDEX IF NOT EXISTS restaurant_members_user ON restaurant_members (user_ref)`,
-      // Speed up tenant-scoped reads and payment reconciliation queries.
-      `CREATE INDEX IF NOT EXISTS website_purchases_customer_phone ON website_purchases (customer_phone, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS megapay_tx_status ON megapay_transactions (status, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions (expires_at)`,
-      `CREATE INDEX IF NOT EXISTS customer_otp_lookup ON customer_otp_codes (customer_id, code_hash, used_at)`,
-    ],
-  },
-
-  {
-    version: 17,
-    name: 'backup_r2_assets',
-    statements: [
-      // Asset backup manifest and verification evidence stored beside the DB backup.
-      `ALTER TABLE backup_runs ADD COLUMN asset_storage_key TEXT`,
-      `ALTER TABLE backup_runs ADD COLUMN asset_checksum TEXT`,
-      `ALTER TABLE backup_runs ADD COLUMN asset_count INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE backup_runs ADD COLUMN asset_bytes INTEGER NOT NULL DEFAULT 0`,
-    ],
-  },
-
-  {
-    version: 18,
-    name: 'tenant_ordering_renewals_maintenance',
-    statements: [
-      // Prompt 17 pricing: KSh 3,000 setup + KSh 5,000 monthly = KSh 8,000
-      // initial. Monthly maintenance is included, so there is no separate
-      // recurring maintenance fee on the website price row.
-      `UPDATE website_pricing SET setup_fee_minor = 300000, maintenance_monthly_minor = 0, updated_at = datetime('now') WHERE id = 'default' AND updated_by IS NULL`,
-      `UPDATE pricing_config SET value = '300000', updated_at = datetime('now') WHERE key = 'setup_fee'`,
-      `UPDATE pricing_config SET value = '50000', updated_at = datetime('now') WHERE key = 'maintenance_monthly'`,
-
-      // --- Per-tenant menu items (variants and extras stored as JSON) ------
-      `CREATE TABLE IF NOT EXISTS restaurant_menu_items (
+      // --- Merchant product categories -------------------------------------
+      `CREATE TABLE IF NOT EXISTS merchant_categories (
         id TEXT PRIMARY KEY,
         website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
         name TEXT NOT NULL,
         description TEXT,
-        category TEXT,
-        price_minor INTEGER NOT NULL DEFAULT 0,
-        image_url TEXT,
-        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),
-        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),
-        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),
-        sort_order INTEGER NOT NULL DEFAULT 0,
+        display_order INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
-      `CREATE INDEX IF NOT EXISTS restaurant_menu_items_website ON restaurant_menu_items (website_id, sort_order, created_at)`,
+      `CREATE INDEX IF NOT EXISTS merchant_categories_website ON merchant_categories (website_id, display_order)`,
 
-      // --- Per-tenant ordering settings and delivery areas ------------------
-      `CREATE TABLE IF NOT EXISTS restaurant_settings (
-        website_id TEXT PRIMARY KEY REFERENCES customer_websites (id) ON DELETE CASCADE,
-        delivery_enabled INTEGER NOT NULL DEFAULT 1 CHECK (delivery_enabled IN (0, 1)),
-        collection_enabled INTEGER NOT NULL DEFAULT 1 CHECK (collection_enabled IN (0, 1)),
-        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
-        free_delivery_over_minor INTEGER,
-        min_order_minor INTEGER NOT NULL DEFAULT 0,
-        delivery_areas TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(delivery_areas)),
-        operating_hours TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(operating_hours)),
-        updated_at TEXT NOT NULL
-      )`,
-
-      // --- Food orders scoped to one tenant website -------------------------
-      `CREATE TABLE IF NOT EXISTS restaurant_orders (
+      // --- Merchant products -----------------------------------------------
+      `CREATE TABLE IF NOT EXISTS merchant_products (
         id TEXT PRIMARY KEY,
-        order_number TEXT NOT NULL UNIQUE,
         website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
-        customer_name TEXT NOT NULL,
-        customer_phone TEXT NOT NULL,
-        customer_email TEXT,
-        fulfilment TEXT NOT NULL CHECK (fulfilment IN ('delivery', 'collection')),
-        delivery_address TEXT,
-        delivery_area TEXT,
-        notes TEXT,
-        subtotal_minor INTEGER NOT NULL,
-        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
-        total_minor INTEGER NOT NULL,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        category_id TEXT REFERENCES merchant_categories (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        description TEXT,
+        price_minor INTEGER NOT NULL DEFAULT 0,
         currency TEXT NOT NULL DEFAULT 'KES',
-        status TEXT NOT NULL DEFAULT 'pending_payment' CHECK (status IN (
-          'pending_payment', 'paid_awaiting_confirmation', 'accepted', 'preparing',
-          'ready_for_collection', 'ready_for_dispatch', 'out_for_delivery',
-          'completed', 'rejected', 'cancelled', 'payment_failed'
-        )),
-        payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'failed')),
-        payment_reference TEXT,
-        transaction_request_id TEXT,
-        tracking_token TEXT NOT NULL,
+        image_url TEXT,
+        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),
+        featured INTEGER NOT NULL DEFAULT 0 CHECK (featured IN (0, 1)),
+        display_order INTEGER NOT NULL DEFAULT 0,
+        variations TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variations)),
+        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),
+        category_type TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
-      `CREATE INDEX IF NOT EXISTS restaurant_orders_website ON restaurant_orders (website_id, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS restaurant_orders_payment ON restaurant_orders (transaction_request_id)`,
+      `CREATE INDEX IF NOT EXISTS merchant_products_website ON merchant_products (website_id, display_order)`,
+      `CREATE INDEX IF NOT EXISTS merchant_products_category ON merchant_products (category_id)`,
 
-      `CREATE TABLE IF NOT EXISTS restaurant_order_items (
-        id TEXT PRIMARY KEY,
-        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,
-        menu_item_id TEXT,
-        name TEXT NOT NULL,
-        unit_price_minor INTEGER NOT NULL,
-        quantity INTEGER NOT NULL,
-        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),
-        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),
-        line_total_minor INTEGER NOT NULL
+      // --- Merchant business settings (delivery/collection/hours) ----------
+      `CREATE TABLE IF NOT EXISTS merchant_settings (
+        website_id TEXT PRIMARY KEY REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        delivery_available INTEGER NOT NULL DEFAULT 1 CHECK (delivery_available IN (0, 1)),
+        collection_available INTEGER NOT NULL DEFAULT 1 CHECK (collection_available IN (0, 1)),
+        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
+        minimum_order_minor INTEGER NOT NULL DEFAULT 0,
+        delivery_zones TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(delivery_zones)),
+        prep_time_minutes INTEGER NOT NULL DEFAULT 30,
+        delivery_time_minutes INTEGER NOT NULL DEFAULT 45,
+        opening_hours TEXT,
+        temporary_closed INTEGER NOT NULL DEFAULT 0 CHECK (temporary_closed IN (0, 1)),
+        theme_key TEXT NOT NULL DEFAULT 'navy-amber',
+        visible_sections TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(visible_sections)),
+        updated_at TEXT NOT NULL
       )`,
-      `CREATE INDEX IF NOT EXISTS restaurant_order_items_order ON restaurant_order_items (order_id)`,
 
-      // --- Order status history for customer tracking -----------------------
-      `CREATE TABLE IF NOT EXISTS restaurant_order_events (
+      // --- Merchant orders --------------------------------------------------
+      `CREATE TABLE IF NOT EXISTS merchant_orders (
         id TEXT PRIMARY KEY,
-        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,
-        status TEXT NOT NULL,
-        note TEXT,
-        created_by TEXT,
-        created_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS restaurant_order_events_order ON restaurant_order_events (order_id, created_at)`,
-
-      // --- Monthly renewal invoices (customer-initiated payment only) -------
-      `CREATE TABLE IF NOT EXISTS subscription_invoices (
-        id TEXT PRIMARY KEY,
-        subscription_id TEXT NOT NULL REFERENCES website_subscriptions (id) ON DELETE CASCADE,
-        customer_id TEXT NOT NULL,
-        website_id TEXT NOT NULL,
-        amount_minor INTEGER NOT NULL,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        order_ref TEXT NOT NULL,
+        customer_name TEXT,
+        customer_phone TEXT,
+        customer_email TEXT,
+        items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items)),
+        total_minor INTEGER NOT NULL DEFAULT 0,
         currency TEXT NOT NULL DEFAULT 'KES',
-        due_date TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'paid', 'failed', 'cancelled')),
-        receipt TEXT,
-        checkout_request_id TEXT,
-        reminder_sent_at TEXT,
-        paid_at TEXT,
+        delivery_method TEXT,
+        delivery_address TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'preparing', 'ready', 'dispatched', 'completed', 'cancelled')),
+        rejection_reason TEXT,
+        payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE (subscription_id, due_date)
+        updated_at TEXT NOT NULL
       )`,
-      `CREATE INDEX IF NOT EXISTS subscription_invoices_website ON subscription_invoices (website_id, due_date DESC)`,
-
-      // --- Maintenance request charge and approval --------------------------
-      `ALTER TABLE assistance_requests ADD COLUMN charge_minor INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE assistance_requests ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'not_required'`,
-      `ALTER TABLE assistance_requests ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'not_required'`,
-      `ALTER TABLE assistance_requests ADD COLUMN paid_at TEXT`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_website ON merchant_orders (website_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_status ON merchant_orders (status, created_at DESC)`,
     ],
   },
-
   {
-    version: 19,
-    name: 'customer_portal_categories_staff_analytics',
+    version: 17,
+    name: 'merchant_free_delivery_threshold',
     statements: [
-      `CREATE TABLE IF NOT EXISTS customer_website_staff (
+      `ALTER TABLE merchant_settings ADD COLUMN free_delivery_threshold_minor INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 18,
+    name: 'merchant_staff_roles',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS merchant_staff (
         id TEXT PRIMARY KEY,
         website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        email TEXT,
-        phone TEXT,
-        role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),
-        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
-        permissions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(permissions)),
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('owner','manager','staff','viewer')),
+        invited_by TEXT,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        UNIQUE (website_id, customer_id)
       )`,
-      `CREATE INDEX IF NOT EXISTS customer_website_staff_website ON customer_website_staff (website_id, role, status)`,
+      `CREATE INDEX IF NOT EXISTS merchant_staff_website ON merchant_staff (website_id)`,
+      `CREATE INDEX IF NOT EXISTS merchant_staff_customer ON merchant_staff (customer_id)`,
     ],
   },
   {
     version: 20,
-    name: 'enable_auto_communication_by_default',
+    name: 'merchant_order_lifecycle_and_financials',
     statements: [
-      `UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND updated_by IS NULL`,
+      `CREATE TABLE IF NOT EXISTS merchant_orders_new (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        order_ref TEXT NOT NULL,
+        tracking_token TEXT NOT NULL UNIQUE,
+        customer_name TEXT,
+        customer_phone TEXT,
+        customer_email TEXT,
+        items TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(items)),
+        subtotal_minor INTEGER NOT NULL DEFAULT 0,
+        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
+        discount_minor INTEGER NOT NULL DEFAULT 0,
+        total_minor INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        delivery_method TEXT,
+        delivery_address TEXT,
+        delivery_instructions TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','pending_payment','paid','accepted','rejected','preparing','ready','ready_for_collection','ready_for_dispatch','dispatched','out_for_delivery','completed','cancelled','payment_failed')),
+        rejection_reason TEXT,
+        payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid','paid','refunded','failed')),
+        payment_reference TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `INSERT INTO merchant_orders_new (id, website_id, customer_id, order_ref, tracking_token, customer_name, customer_phone, customer_email, items, subtotal_minor, delivery_fee_minor, discount_minor, total_minor, currency, delivery_method, delivery_address, status, rejection_reason, payment_status, created_at, updated_at)
+       SELECT id, website_id, customer_id, order_ref, lower(hex(randomblob(16))), customer_name, customer_phone, customer_email, items, total_minor, 0, 0, total_minor, currency, delivery_method, delivery_address, status, rejection_reason, payment_status, created_at, updated_at FROM merchant_orders`,
+      `DROP TABLE merchant_orders`,
+      `ALTER TABLE merchant_orders_new RENAME TO merchant_orders`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_website ON merchant_orders (website_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_status ON merchant_orders (status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_tracking ON merchant_orders (tracking_token)`,
+      `CREATE TABLE IF NOT EXISTS merchant_order_events (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL,
+        website_id TEXT NOT NULL,
+        from_status TEXT,
+        to_status TEXT NOT NULL,
+        changed_by TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS merchant_order_events_order ON merchant_order_events (order_id, created_at DESC)`,
     ],
   },
   {
     version: 21,
-    name: 'pilot_operations',
+    name: 'merchant_delivery_collection_instructions',
     statements: [
-      // Pilot candidate designation is kept in its own table so the lead record
-      // and its audit history stay untouched.
-      `CREATE TABLE IF NOT EXISTS pilot_candidates (
-        lead_id TEXT PRIMARY KEY REFERENCES leads (id) ON DELETE CASCADE,
-        pilot_status TEXT NOT NULL DEFAULT 'candidate' CHECK (pilot_status IN ('candidate', 'active', 'paused', 'completed', 'withdrawn')),
-        category_label TEXT,
-        notes TEXT,
-        designated_by TEXT,
-        designated_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS pilot_candidates_status ON pilot_candidates (pilot_status, updated_at DESC)`,
-
-      // Merchant feedback, stored against the correct tenant and customer.
-      `CREATE TABLE IF NOT EXISTS pilot_feedback (
-        id TEXT PRIMARY KEY,
-        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
-        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
-        customer_id TEXT REFERENCES customers (id) ON DELETE SET NULL,
-        category TEXT NOT NULL,
-        rating INTEGER CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),
-        comment TEXT NOT NULL DEFAULT '',
-        submitted_by TEXT,
-        created_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS pilot_feedback_website ON pilot_feedback (website_id, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS pilot_feedback_lead ON pilot_feedback (lead_id, created_at DESC)`,
-
-      // Structured pilot issue tracking.
-      `CREATE TABLE IF NOT EXISTS pilot_issues (
-        id TEXT PRIMARY KEY,
-        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,
-        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
-        title TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        category TEXT NOT NULL DEFAULT 'other',
-        severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('critical', 'high', 'medium', 'low')),
-        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
-        reported_by TEXT,
-        assigned_admin_id TEXT,
-        resolution TEXT,
-        reported_at TEXT NOT NULL,
-        resolved_at TEXT,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE INDEX IF NOT EXISTS pilot_issues_status ON pilot_issues (status, reported_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS pilot_issues_severity ON pilot_issues (severity, reported_at DESC)`,
-
-      // Pilot expansion control: single row, administrator approval required.
-      `CREATE TABLE IF NOT EXISTS pilot_expansion_controls (
-        id TEXT PRIMARY KEY CHECK (id = 'default'),
-        max_pilot_businesses INTEGER NOT NULL DEFAULT 5 CHECK (max_pilot_businesses >= 1 AND max_pilot_businesses <= 100),
-        approved_by TEXT,
-        approved_at TEXT,
-        notes TEXT,
-        updated_at TEXT NOT NULL
-      )`,
-      `INSERT OR IGNORE INTO pilot_expansion_controls (id, max_pilot_businesses, updated_at) VALUES ('default', 5, datetime('now'))`,
+      `ALTER TABLE merchant_settings ADD COLUMN collection_instructions TEXT`,
+      `ALTER TABLE merchant_settings ADD COLUMN delivery_instructions TEXT`,
+      `ALTER TABLE merchant_settings ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
     version: 22,
-    name: 'whatsapp_pairing_code',
+    name: 'merchant_staff_roles_extended',
     statements: [
-      `ALTER TABLE whatsapp_connections ADD COLUMN pairing_code TEXT`,
-      `ALTER TABLE whatsapp_connections ADD COLUMN pairing_code_expires_at TEXT`,
+      `CREATE TABLE IF NOT EXISTS merchant_staff_new (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('owner','manager','staff','viewer','kitchen','delivery')),
+        invited_by TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (website_id, customer_id)
+      )`,
+      `INSERT INTO merchant_staff_new (id, website_id, customer_id, role, invited_by, created_at) SELECT id, website_id, customer_id, role, invited_by, created_at FROM merchant_staff`,
+      `DROP TABLE merchant_staff`,
+      `ALTER TABLE merchant_staff_new RENAME TO merchant_staff`,
+      `CREATE INDEX IF NOT EXISTS merchant_staff_website ON merchant_staff (website_id)`,
+      `CREATE INDEX IF NOT EXISTS merchant_staff_customer ON merchant_staff (customer_id)`,
     ],
   },
+  {
+    version: 23,
+    name: 'order_notification_log',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS order_notification_log (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL,
+        website_id TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('email','whatsapp')),
+        status TEXT NOT NULL CHECK (status IN ('sent','skipped','failed')),
+        error TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS order_notification_log_order ON order_notification_log (order_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 24,
+    name: 'order_management_delivery_tracking_hardening',
+    statements: [
+      `ALTER TABLE merchant_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cod'`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_zone TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_county TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_town TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_estate TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_neighbourhood TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN delivery_building TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN customer_notes TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN idempotency_key TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN assigned_staff_id TEXT`,
+      `ALTER TABLE merchant_orders ADD COLUMN assigned_at TEXT`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS merchant_orders_idempotency ON merchant_orders (website_id, idempotency_key) WHERE idempotency_key IS NOT NULL`,
+      `ALTER TABLE order_notification_log ADD COLUMN event_key TEXT NOT NULL DEFAULT 'created'`,
+      `ALTER TABLE order_notification_log ADD COLUMN status_label TEXT`,
+      `ALTER TABLE order_notification_log ADD COLUMN provider_message_id TEXT`,
+      `CREATE INDEX IF NOT EXISTS order_notification_log_dedupe ON order_notification_log (order_id, event_key, channel)`,
+      `CREATE INDEX IF NOT EXISTS merchant_orders_assigned ON merchant_orders (website_id, assigned_staff_id)`,
+    ],
+  },
+  {
+    version: 25,
+    name: 'subscription_billing_automation',
+    statements: [
+      // --- Rebuild monthly website subscriptions with full lifecycle fields --
+      `CREATE TABLE IF NOT EXISTS website_subscriptions_new (
+        id TEXT PRIMARY KEY,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        purchase_id TEXT REFERENCES website_purchases (id) ON DELETE SET NULL,
+        project_ref TEXT,
+        package_id TEXT NOT NULL DEFAULT 'monthly-website',
+        package_type TEXT NOT NULL DEFAULT 'monthly' CHECK (package_type = 'monthly'),
+        amount_minor INTEGER NOT NULL,
+        setup_fee_minor INTEGER NOT NULL DEFAULT 0,
+        initial_payment_minor INTEGER NOT NULL DEFAULT 0,
+        initial_payment_paid_at TEXT,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'pending_activation' CHECK (status IN ('pending_activation','active','renewal_due','payment_pending','payment_failed','past_due','grace_period','suspended','cancelled')),
+        billing_frequency TEXT NOT NULL DEFAULT 'monthly',
+        start_date TEXT NOT NULL DEFAULT CURRENT_DATE,
+        next_billing_date TEXT NOT NULL DEFAULT CURRENT_DATE,
+        last_payment_at TEXT,
+        last_paid_period_end TEXT,
+        grace_period_ends_at TEXT,
+        suspended_at TEXT,
+        website_status_before_suspension TEXT,
+        cancellation_effective_at TEXT,
+        cancelled_at TEXT,
+        cancellation_reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `INSERT INTO website_subscriptions_new (id, customer_id, website_id, purchase_id, project_ref, package_id, package_type, amount_minor, setup_fee_minor, initial_payment_minor, initial_payment_paid_at, currency, status, billing_frequency, start_date, next_billing_date, last_payment_at, last_paid_period_end, created_at, updated_at)
+       SELECT s.id, s.customer_id, s.website_id, s.purchase_id, w.project_ref, 'monthly-website', 'monthly', s.amount_minor, 0, s.amount_minor, s.last_payment_at, s.currency,
+              CASE s.status WHEN 'active' THEN 'active' WHEN 'past_due' THEN 'past_due' WHEN 'cancelled' THEN 'cancelled' ELSE 'cancelled' END,
+              'monthly', COALESCE(date(s.created_at), date('now')), COALESCE(date(s.next_billing_date), date(s.created_at)), s.last_payment_at, NULL, s.created_at, s.updated_at
+         FROM website_subscriptions s LEFT JOIN customer_websites w ON w.id = s.website_id`,
+      `DROP TABLE website_subscriptions`,
+      `ALTER TABLE website_subscriptions_new RENAME TO website_subscriptions`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS website_subs_website_unique ON website_subscriptions (website_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS website_subs_purchase_unique ON website_subscriptions (purchase_id) WHERE purchase_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS website_subs_customer ON website_subscriptions (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS website_subs_next_billing ON website_subscriptions (status, next_billing_date)`,
+
+      // --- Administrator billing settings -------------------------------
+      `CREATE TABLE IF NOT EXISTS billing_settings (
+        id TEXT PRIMARY KEY CHECK (id = 'default'),
+        reminder_days_before TEXT NOT NULL DEFAULT '[7,3]' CHECK (json_valid(reminder_days_before)),
+        grace_period_days INTEGER NOT NULL DEFAULT 7 CHECK (grace_period_days >= 0 AND grace_period_days <= 60),
+        suspension_enabled INTEGER NOT NULL DEFAULT 1 CHECK (suspension_enabled IN (0, 1)),
+        reminder_email_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reminder_email_enabled IN (0, 1)),
+        reminder_whatsapp_enabled INTEGER NOT NULL DEFAULT 1 CHECK (reminder_whatsapp_enabled IN (0, 1)),
+        payment_instructions TEXT NOT NULL DEFAULT 'Open the customer portal, choose Pay, and approve the M-Pesa prompt on your phone. No automatic charge is made.',
+        updated_at TEXT NOT NULL,
+        updated_by TEXT
+      )`,
+      `INSERT OR IGNORE INTO billing_settings (id, updated_at) VALUES ('default', '2026-12-18T00:00:00.000Z')`,
+
+      // --- Commercial invoices: one record per subscription/renewal/charge --
+      `CREATE TABLE IF NOT EXISTS commercial_invoices (
+        id TEXT PRIMARY KEY,
+        invoice_ref TEXT NOT NULL UNIQUE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        subscription_id TEXT REFERENCES website_subscriptions (id) ON DELETE SET NULL,
+        quotation_id TEXT REFERENCES service_quotations (id) ON DELETE SET NULL,
+        category TEXT NOT NULL CHECK (category IN ('website_initial','website_renewal','maintenance','service_quotation')),
+        package_type TEXT CHECK (package_type IN ('monthly','lifetime')),
+        description TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','payment_pending','paid','failed','past_due','cancelled')),
+        billing_period_start TEXT,
+        billing_period_end TEXT,
+        due_date TEXT,
+        paid_at TEXT,
+        payment_reference TEXT,
+        payment_provider TEXT,
+        verified_at TEXT,
+        failure_reason TEXT,
+        customer_approved_at TEXT,
+        approved_by_customer_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS commercial_invoices_renewal_unique ON commercial_invoices (subscription_id, billing_period_start) WHERE category = 'website_renewal' AND billing_period_start IS NOT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS commercial_invoices_quotation_unique ON commercial_invoices (quotation_id) WHERE quotation_id IS NOT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS commercial_invoices_initial_unique ON commercial_invoices (website_id) WHERE category = 'website_initial' AND website_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS commercial_invoices_customer ON commercial_invoices (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS commercial_invoices_status ON commercial_invoices (status, due_date)`,
+      `CREATE INDEX IF NOT EXISTS commercial_invoices_subscription ON commercial_invoices (subscription_id, billing_period_start)`,
+      `CREATE INDEX IF NOT EXISTS commercial_invoices_category ON commercial_invoices (category, status, verified_at)`,
+
+      // --- Subscription lifecycle history -------------------------------
+      `CREATE TABLE IF NOT EXISTS subscription_events (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL REFERENCES website_subscriptions (id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        from_status TEXT,
+        to_status TEXT,
+        invoice_id TEXT REFERENCES commercial_invoices (id) ON DELETE SET NULL,
+        actor_type TEXT NOT NULL DEFAULT 'system' CHECK (actor_type IN ('system','customer','admin')),
+        actor_id TEXT,
+        note TEXT,
+        metadata TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(metadata)),
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS subscription_events_sub ON subscription_events (subscription_id, created_at DESC)`,
+
+      // --- Cancellation history -----------------------------------------
+      `CREATE TABLE IF NOT EXISTS subscription_cancellations (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL UNIQUE REFERENCES website_subscriptions (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        cancelled_by_type TEXT NOT NULL CHECK (cancelled_by_type IN ('customer','admin','system')),
+        cancelled_by_id TEXT,
+        reason TEXT,
+        effective_date TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+
+      // --- Renewal reminder log (dedupe key prevents duplicate reminders) --
+      `CREATE TABLE IF NOT EXISTS subscription_reminders (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT REFERENCES website_subscriptions (id) ON DELETE CASCADE,
+        invoice_id TEXT REFERENCES commercial_invoices (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,
+        reminder_type TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('email','whatsapp')),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','skipped','failed')),
+        scheduled_for TEXT NOT NULL,
+        sent_at TEXT,
+        provider_message_id TEXT,
+        error TEXT,
+        dedupe_key TEXT NOT NULL UNIQUE,
+        payload TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS subscription_reminders_sub ON subscription_reminders (subscription_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS subscription_reminders_status ON subscription_reminders (status, scheduled_for)`,
+
+      // --- Customer reminder communication preferences -------------------
+      `CREATE TABLE IF NOT EXISTS customer_billing_preferences (
+        customer_id TEXT PRIMARY KEY REFERENCES customers (id) ON DELETE CASCADE,
+        email_reminders INTEGER NOT NULL DEFAULT 1 CHECK (email_reminders IN (0, 1)),
+        whatsapp_reminders INTEGER NOT NULL DEFAULT 1 CHECK (whatsapp_reminders IN (0, 1)),
+        updated_at TEXT NOT NULL
+      )`,
+    ],
+  },
+
+  // Prompt 16-21 schema additions reconciled onto the live migration line.
+  {
+    version: 26,
+    name: 'prompt16_to_21_schema_reconciliation',
+    statements: [
+      "UPDATE website_pricing SET maintenance_monthly_minor = 500000, updated_at = datetime('now') WHERE id = 'default' AND maintenance_monthly_minor = 0 AND updated_by IS NULL",
+      "CREATE TABLE IF NOT EXISTS auth_rate_limits (\n        bucket_key TEXT PRIMARY KEY,\n        count INTEGER NOT NULL DEFAULT 0,\n        reset_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE TABLE IF NOT EXISTS admin_session_revocations (\n        jti TEXT PRIMARY KEY,\n        admin_id TEXT NOT NULL,\n        expires_at TEXT NOT NULL,\n        revoked_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS admin_session_revocations_admin ON admin_session_revocations (admin_id)",
+      "ALTER TABLE customer_otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
+      "CREATE TABLE IF NOT EXISTS system_incidents (\n        id TEXT PRIMARY KEY,\n        fingerprint TEXT NOT NULL,\n        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),\n        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),\n        title TEXT NOT NULL,\n        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),\n        occurrences INTEGER NOT NULL DEFAULT 1,\n        first_seen_at TEXT NOT NULL,\n        last_seen_at TEXT NOT NULL,\n        resolved_at TEXT,\n        resolved_by TEXT,\n        alert_status TEXT NOT NULL DEFAULT 'recorded',\n        alerted_at TEXT\n      )",
+      "CREATE UNIQUE INDEX IF NOT EXISTS system_incidents_open_fp ON system_incidents (fingerprint) WHERE status = 'open'",
+      "CREATE INDEX IF NOT EXISTS system_incidents_status ON system_incidents (status, first_seen_at DESC)",
+      "CREATE TABLE IF NOT EXISTS security_events (\n        id TEXT PRIMARY KEY,\n        kind TEXT NOT NULL,\n        severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'high', 'critical')),\n        summary TEXT NOT NULL,\n        detail TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),\n        created_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS security_events_kind ON security_events (kind, created_at DESC)",
+      "CREATE TABLE IF NOT EXISTS backup_runs (\n        id TEXT PRIMARY KEY,\n        status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),\n        storage_key TEXT,\n        checksum TEXT,\n        size_bytes INTEGER,\n        table_count INTEGER,\n        row_count INTEGER,\n        verification TEXT,\n        error TEXT,\n        triggered_by TEXT,\n        started_at TEXT NOT NULL,\n        finished_at TEXT,\n        verified_at TEXT,\n        pruned_at TEXT\n      )",
+      "CREATE INDEX IF NOT EXISTS backup_runs_status ON backup_runs (status, started_at DESC)",
+      "CREATE TABLE IF NOT EXISTS api_request_buckets (\n        bucket_start TEXT NOT NULL,\n        path_group TEXT NOT NULL,\n        status_class TEXT NOT NULL,\n        count INTEGER NOT NULL DEFAULT 0,\n        duration_ms_total INTEGER NOT NULL DEFAULT 0,\n        PRIMARY KEY (bucket_start, path_group, status_class)\n      )",
+      "CREATE INDEX IF NOT EXISTS api_request_buckets_start ON api_request_buckets (bucket_start)",
+      "CREATE TABLE IF NOT EXISTS restaurant_members (\n        id TEXT PRIMARY KEY,\n        restaurant_id TEXT NOT NULL REFERENCES restaurants (id) ON DELETE CASCADE,\n        user_ref TEXT NOT NULL,\n        role TEXT NOT NULL CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),\n        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL,\n        UNIQUE (restaurant_id, user_ref)\n      )",
+      "CREATE INDEX IF NOT EXISTS restaurant_members_user ON restaurant_members (user_ref)",
+      "CREATE INDEX IF NOT EXISTS website_purchases_customer_phone ON website_purchases (customer_phone, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS megapay_tx_status ON megapay_transactions (status, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS customer_sessions_expiry ON customer_sessions (expires_at)",
+      "CREATE INDEX IF NOT EXISTS customer_otp_lookup ON customer_otp_codes (customer_id, code_hash, used_at)",
+      "ALTER TABLE backup_runs ADD COLUMN asset_storage_key TEXT",
+      "ALTER TABLE backup_runs ADD COLUMN asset_checksum TEXT",
+      "ALTER TABLE backup_runs ADD COLUMN asset_count INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE backup_runs ADD COLUMN asset_bytes INTEGER NOT NULL DEFAULT 0",
+      "UPDATE website_pricing SET setup_fee_minor = 300000, maintenance_monthly_minor = 0, updated_at = datetime('now') WHERE id = 'default' AND updated_by IS NULL",
+      "UPDATE pricing_config SET value = '300000', updated_at = datetime('now') WHERE key = 'setup_fee'",
+      "UPDATE pricing_config SET value = '50000', updated_at = datetime('now') WHERE key = 'maintenance_monthly'",
+      "CREATE TABLE IF NOT EXISTS restaurant_menu_items (\n        id TEXT PRIMARY KEY,\n        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,\n        name TEXT NOT NULL,\n        description TEXT,\n        category TEXT,\n        price_minor INTEGER NOT NULL DEFAULT 0,\n        image_url TEXT,\n        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),\n        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),\n        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),\n        sort_order INTEGER NOT NULL DEFAULT 0,\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS restaurant_menu_items_website ON restaurant_menu_items (website_id, sort_order, created_at)",
+      "CREATE TABLE IF NOT EXISTS restaurant_settings (\n        website_id TEXT PRIMARY KEY REFERENCES customer_websites (id) ON DELETE CASCADE,\n        delivery_enabled INTEGER NOT NULL DEFAULT 1 CHECK (delivery_enabled IN (0, 1)),\n        collection_enabled INTEGER NOT NULL DEFAULT 1 CHECK (collection_enabled IN (0, 1)),\n        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,\n        free_delivery_over_minor INTEGER,\n        min_order_minor INTEGER NOT NULL DEFAULT 0,\n        delivery_areas TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(delivery_areas)),\n        operating_hours TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(operating_hours)),\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE TABLE IF NOT EXISTS restaurant_orders (\n        id TEXT PRIMARY KEY,\n        order_number TEXT NOT NULL UNIQUE,\n        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,\n        customer_name TEXT NOT NULL,\n        customer_phone TEXT NOT NULL,\n        customer_email TEXT,\n        fulfilment TEXT NOT NULL CHECK (fulfilment IN ('delivery', 'collection')),\n        delivery_address TEXT,\n        delivery_area TEXT,\n        notes TEXT,\n        subtotal_minor INTEGER NOT NULL,\n        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,\n        total_minor INTEGER NOT NULL,\n        currency TEXT NOT NULL DEFAULT 'KES',\n        status TEXT NOT NULL DEFAULT 'pending_payment' CHECK (status IN (\n          'pending_payment', 'paid_awaiting_confirmation', 'accepted', 'preparing',\n          'ready_for_collection', 'ready_for_dispatch', 'out_for_delivery',\n          'completed', 'rejected', 'cancelled', 'payment_failed'\n        )),\n        payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'failed')),\n        payment_reference TEXT,\n        transaction_request_id TEXT,\n        tracking_token TEXT NOT NULL,\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS restaurant_orders_website ON restaurant_orders (website_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS restaurant_orders_payment ON restaurant_orders (transaction_request_id)",
+      "CREATE TABLE IF NOT EXISTS restaurant_order_items (\n        id TEXT PRIMARY KEY,\n        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,\n        menu_item_id TEXT,\n        name TEXT NOT NULL,\n        unit_price_minor INTEGER NOT NULL,\n        quantity INTEGER NOT NULL,\n        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),\n        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),\n        line_total_minor INTEGER NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS restaurant_order_items_order ON restaurant_order_items (order_id)",
+      "CREATE TABLE IF NOT EXISTS restaurant_order_events (\n        id TEXT PRIMARY KEY,\n        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,\n        status TEXT NOT NULL,\n        note TEXT,\n        created_by TEXT,\n        created_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS restaurant_order_events_order ON restaurant_order_events (order_id, created_at)",
+      "CREATE TABLE IF NOT EXISTS subscription_invoices (\n        id TEXT PRIMARY KEY,\n        subscription_id TEXT NOT NULL REFERENCES website_subscriptions (id) ON DELETE CASCADE,\n        customer_id TEXT NOT NULL,\n        website_id TEXT NOT NULL,\n        amount_minor INTEGER NOT NULL,\n        currency TEXT NOT NULL DEFAULT 'KES',\n        due_date TEXT NOT NULL,\n        status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'paid', 'failed', 'cancelled')),\n        receipt TEXT,\n        checkout_request_id TEXT,\n        reminder_sent_at TEXT,\n        paid_at TEXT,\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL,\n        UNIQUE (subscription_id, due_date)\n      )",
+      "CREATE INDEX IF NOT EXISTS subscription_invoices_website ON subscription_invoices (website_id, due_date DESC)",
+      "ALTER TABLE assistance_requests ADD COLUMN charge_minor INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE assistance_requests ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'not_required'",
+      "ALTER TABLE assistance_requests ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'not_required'",
+      "ALTER TABLE assistance_requests ADD COLUMN paid_at TEXT",
+      "CREATE TABLE IF NOT EXISTS customer_website_staff (\n        id TEXT PRIMARY KEY,\n        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,\n        name TEXT NOT NULL,\n        email TEXT,\n        phone TEXT,\n        role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),\n        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),\n        permissions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(permissions)),\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS customer_website_staff_website ON customer_website_staff (website_id, role, status)",
+      "UPDATE intelligence_settings SET auto_communication_enabled = 1, updated_at = updated_at WHERE id = 'default' AND updated_by IS NULL",
+      "CREATE TABLE IF NOT EXISTS pilot_candidates (\n        lead_id TEXT PRIMARY KEY REFERENCES leads (id) ON DELETE CASCADE,\n        pilot_status TEXT NOT NULL DEFAULT 'candidate' CHECK (pilot_status IN ('candidate', 'active', 'paused', 'completed', 'withdrawn')),\n        category_label TEXT,\n        notes TEXT,\n        designated_by TEXT,\n        designated_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS pilot_candidates_status ON pilot_candidates (pilot_status, updated_at DESC)",
+      "CREATE TABLE IF NOT EXISTS pilot_feedback (\n        id TEXT PRIMARY KEY,\n        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,\n        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,\n        customer_id TEXT REFERENCES customers (id) ON DELETE SET NULL,\n        category TEXT NOT NULL,\n        rating INTEGER CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),\n        comment TEXT NOT NULL DEFAULT '',\n        submitted_by TEXT,\n        created_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS pilot_feedback_website ON pilot_feedback (website_id, created_at DESC)",
+      "CREATE INDEX IF NOT EXISTS pilot_feedback_lead ON pilot_feedback (lead_id, created_at DESC)",
+      "CREATE TABLE IF NOT EXISTS pilot_issues (\n        id TEXT PRIMARY KEY,\n        lead_id TEXT REFERENCES leads (id) ON DELETE SET NULL,\n        website_id TEXT REFERENCES customer_websites (id) ON DELETE SET NULL,\n        title TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        category TEXT NOT NULL DEFAULT 'other',\n        severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('critical', 'high', 'medium', 'low')),\n        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),\n        reported_by TEXT,\n        assigned_admin_id TEXT,\n        resolution TEXT,\n        reported_at TEXT NOT NULL,\n        resolved_at TEXT,\n        updated_at TEXT NOT NULL\n      )",
+      "CREATE INDEX IF NOT EXISTS pilot_issues_status ON pilot_issues (status, reported_at DESC)",
+      "CREATE INDEX IF NOT EXISTS pilot_issues_severity ON pilot_issues (severity, reported_at DESC)",
+      "CREATE TABLE IF NOT EXISTS pilot_expansion_controls (\n        id TEXT PRIMARY KEY CHECK (id = 'default'),\n        max_pilot_businesses INTEGER NOT NULL DEFAULT 5 CHECK (max_pilot_businesses >= 1 AND max_pilot_businesses <= 100),\n        approved_by TEXT,\n        approved_at TEXT,\n        notes TEXT,\n        updated_at TEXT NOT NULL\n      )",
+      "INSERT OR IGNORE INTO pilot_expansion_controls (id, max_pilot_businesses, updated_at) VALUES ('default', 5, datetime('now'))",
+      "ALTER TABLE whatsapp_connections ADD COLUMN pairing_code TEXT",
+      "ALTER TABLE whatsapp_connections ADD COLUMN pairing_code_expires_at TEXT"
+    ],
+  },
+
 ]

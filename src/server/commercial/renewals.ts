@@ -80,7 +80,7 @@ export async function runRenewalCycle(db: D1Database, now = new Date()): Promise
         pastDue += 1
       }
       if (overdueDays > GRACE_DAYS) {
-        await run(db, "UPDATE website_subscriptions SET status = 'expired', updated_at = ? WHERE id = ? AND status <> 'expired'", stamp, sub.id)
+        await run(db, "UPDATE website_subscriptions SET status = 'suspended', updated_at = ? WHERE id = ? AND status <> 'suspended'", stamp, sub.id)
         const website = await first<any>(db, 'SELECT id, status, package_type FROM customer_websites WHERE id = ?', sub.website_id)
         if (website && website.package_type === 'monthly' && website.status !== 'suspended') {
           // Data is preserved. Only the public status changes.

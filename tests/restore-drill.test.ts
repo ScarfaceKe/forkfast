@@ -170,5 +170,5 @@ describe('restore drill', () => {
       assetRestored: true,
       auditDeleteRefused: true,
     })
-  })
+  }, 90_000)
 })

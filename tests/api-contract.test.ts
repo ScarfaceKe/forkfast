@@ -168,6 +168,9 @@ describe('security headers', () => {
       ASSETS: stubAssets,
     } as typeof context.env)
     expect(response.headers.get('cache-control')).toContain('no-store')
-    expect(response.headers.get('content-security-policy')).toContain("default-src 'self'")
+    const csp = response.headers.get('content-security-policy')
+    expect(csp).toContain("default-src 'self'")
+    expect(csp).toContain("script-src 'self' https://static.cloudflareinsights.com")
+    expect(csp).toContain("connect-src 'self' https://cloudflareinsights.com")
   })
 })

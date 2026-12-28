@@ -10,16 +10,17 @@ const BASELINE: Record<string, string> = {
 }
 
 // The dashboard is a SPA served from the same document as the storefront, so a
-// CSP has to allow the fonts and inline styles both use. `frame-ancestors`
-// allows the Freebuff preview panel (an iframe on freebuff.com) and nothing
-// else.
+// CSP has to allow the fonts and inline styles both use. Cloudflare may inject
+// its Web Analytics beacon script, so the Insights script and report hosts are
+// allowed while everything else stays same-origin. `frame-ancestors` allows the
+// Freebuff preview panel (an iframe on freebuff.com) and nothing else.
 const ADMIN_CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://cloudflareinsights.com",
   "form-action 'self'",
   "base-uri 'self'",
   "object-src 'none'",

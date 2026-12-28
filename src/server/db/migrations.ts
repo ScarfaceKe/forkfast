@@ -1904,4 +1904,12 @@ export const MIGRATIONS: Migration[] = [
       `INSERT OR IGNORE INTO pilot_expansion_controls (id, max_pilot_businesses, updated_at) VALUES ('default', 5, datetime('now'))`,
     ],
   },
+  {
+    version: 22,
+    name: 'whatsapp_pairing_code',
+    statements: [
+      `ALTER TABLE whatsapp_connections ADD COLUMN pairing_code TEXT`,
+      `ALTER TABLE whatsapp_connections ADD COLUMN pairing_code_expires_at TEXT`,
+    ],
+  },
 ]

@@ -44,6 +44,8 @@ export interface WhatsAppConnectionDto {
   displayName: string | null
   qrCode: string | null
   qrExpiresAt: string | null
+  pairingCode: string | null
+  pairingCodeExpiresAt: string | null
   lastConnectedAt: string | null
   lastIncomingAt: string | null
   lastOutgoingAt: string | null

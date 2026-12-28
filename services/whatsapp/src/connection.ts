@@ -18,6 +18,8 @@ export interface ConnectionState {
   displayName: string | null
   qrCode: string | null
   qrExpiresAt: string | null
+  pairingCode: string | null
+  pairingCodeExpiresAt: string | null
   reconnectAttempts: number
   lastError: string | null
   lastConnectedAt: string | null
@@ -34,6 +36,8 @@ export class ConnectionManager {
     displayName: null,
     qrCode: null,
     qrExpiresAt: null,
+    pairingCode: null,
+    pairingCodeExpiresAt: null,
     reconnectAttempts: 0,
     lastError: null,
     lastConnectedAt: null,
@@ -83,6 +87,8 @@ export class ConnectionManager {
         this.state.status = 'connected'
         this.state.qrCode = null
         this.state.qrExpiresAt = null
+        this.state.pairingCode = null
+        this.state.pairingCodeExpiresAt = null
         this.state.reconnectAttempts = 0
         this.state.lastError = null
         this.state.lastConnectedAt = new Date().toISOString()
@@ -173,8 +179,28 @@ export class ConnectionManager {
       this.sock = null
     }
     this.auth?.clear()
-    this.state = { status: 'not_connected', phoneNumber: null, displayName: null, qrCode: null, qrExpiresAt: null, reconnectAttempts: 0, lastError: null, lastConnectedAt: null }
+    this.state = { status: 'not_connected', phoneNumber: null, displayName: null, qrCode: null, qrExpiresAt: null, pairingCode: null, pairingCodeExpiresAt: null, reconnectAttempts: 0, lastError: null, lastConnectedAt: null }
     await this.pushState()
+  }
+
+  hasSession(): boolean {
+    try { return Boolean(this.auth?.state?.creds?.registered) } catch { return false }
+  }
+
+  async requestPairingCode(phoneNumber: string): Promise<string> {
+    const digits = phoneNumber.replace(/[^0-9]/g, '')
+    if (!digits) throw new Error('A valid phone number is required.')
+    if (!this.sock) await this.start()
+    // Give the socket a moment to initialise.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    if (!this.sock) throw new Error('Socket not available.')
+    const code = await this.sock.requestPairingCode(digits)
+    this.state.pairingCode = code
+    this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
+    this.state.qrCode = null
+    this.state.qrExpiresAt = null
+    await this.pushState()
+    return code
   }
 
   async send(toJid: string, text: string): Promise<{ providerMessageId: string }> {
@@ -193,6 +219,8 @@ export class ConnectionManager {
         displayName: this.state.displayName,
         qrCode: this.state.qrCode,
         qrExpiresAt: this.state.qrExpiresAt,
+        pairingCode: this.state.pairingCode,
+        pairingCodeExpiresAt: this.state.pairingCodeExpiresAt,
         reconnectAttempts: this.state.reconnectAttempts,
         lastError: this.state.lastError,
         lastConnectedAt: this.state.lastConnectedAt,

@@ -9,6 +9,8 @@ interface Connection {
   displayName: string | null
   qrCode: string | null
   qrExpiresAt: string | null
+  pairingCode: string | null
+  pairingCodeExpiresAt: string | null
   lastConnectedAt: string | null
   lastIncomingAt: string | null
   lastOutgoingAt: string | null
@@ -101,6 +103,9 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [phone, setPhone] = useState('')
   const [leadId, setLeadId] = useState('')
+  const [pairingPhone, setPairingPhone] = useState('')
+  const [pairingCode, setPairingCode] = useState<string | null>(null)
+  const [serviceBusy, setServiceBusy] = useState(false)
 
   const load = async () => {
     setError(null)
@@ -125,6 +130,34 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   }
 
   const doConnect = async () => { await load() }
+
+  const serviceConnect = async () => {
+    setServiceBusy(true)
+    await adminPost('/api/admin/whatsapp/service/connect', {})
+    await load()
+    setServiceBusy(false)
+  }
+  const serviceDisconnect = async () => {
+    setServiceBusy(true)
+    await adminPost('/api/admin/whatsapp/service/disconnect', {})
+    await load()
+    setServiceBusy(false)
+  }
+  const serviceLogout = async () => {
+    setServiceBusy(true)
+    await adminPost('/api/admin/whatsapp/service/logout', {})
+    setPairingCode(null)
+    await load()
+    setServiceBusy(false)
+  }
+  const requestPairingCode = async () => {
+    if (!pairingPhone) return
+    setServiceBusy(true)
+    const res = await adminPost<{ code: string | null }>('/api/admin/whatsapp/service/pairing-code', { phoneNumber: pairingPhone })
+    if (res.ok) setPairingCode(res.data.code)
+    await load()
+    setServiceBusy(false)
+  }
 
   const togglePauseAll = async () => {
     if (!settings) return
@@ -171,10 +204,23 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
         <p>Last connected: {formatDateTime(connection?.lastConnectedAt ?? null, 'Africa/Nairobi')}</p>
         <p>Last error: {connection?.lastError ?? '—'}</p>
         {connection?.qrCode && <img src={connection.qrCode} alt="QR code" className="w-48 h-48" />}
-        <div className="flex gap-2">
-          <button onClick={doConnect} className="px-3 py-1 border rounded">Refresh</button>
+        {connection?.pairingCode && (
+          <div className="text-lg font-mono tracking-widest bg-gray-100 px-4 py-2 rounded">{connection.pairingCode}</div>
+        )}
+        {pairingCode && (
+          <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{pairingCode}</div>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          <button onClick={doConnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Refresh</button>
+          <button onClick={serviceConnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Start connection</button>
+          <button onClick={serviceDisconnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Disconnect</button>
+          <button onClick={serviceLogout} className="px-3 py-1 border rounded" disabled={serviceBusy}>Logout</button>
         </div>
-        <p className="text-xs text-gray-500">Start the Baileys service separately and pair via its QR. This dashboard reflects service-pushed status.</p>
+        <div className="flex gap-2 flex-wrap items-center">
+          <input className="border px-2 py-1" placeholder="Phone number (with country code)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
+          <button onClick={requestPairingCode} className="px-3 py-1 border rounded" disabled={serviceBusy || !pairingPhone}>Get pairing code</button>
+        </div>
+        <p className="text-xs text-gray-500">Scan the QR code above, or request a pairing code and enter it in WhatsApp (Linked Devices → Link with phone number). The connection persists across restarts.</p>
       </section>
 
       <section className="rounded border p-4 space-y-2">

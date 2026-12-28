@@ -39,6 +39,20 @@ app.post('/connect', async (_req, res) => {
   }
 })
 
+// request pairing code (phone number method)
+app.post('/pairing-code', async (req, res) => {
+  const secret = (config.serviceSecret ?? '').trim()
+  const auth = req.headers.authorization ?? ''
+  if (auth !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' })
+  const { phoneNumber } = req.body ?? {}
+  try {
+    const code = await manager.requestPairingCode(String(phoneNumber ?? ''))
+    res.json({ ok: true, code, state: manager.getState() })
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message ?? 'pairing_code_failed' })
+  }
+})
+
 // disconnect
 app.post('/disconnect', async (_req, res) => {
   await manager.stop()
@@ -74,4 +88,11 @@ app.post('/send', async (req, res) => {
 const port = config.port
 app.listen(port, () => {
   console.log(`whatsapp service listening on ${port}`)
+  // Auto-connect on boot when a paired session already exists, so the
+  // connection survives service restarts and keeps working.
+  if (manager.hasSession()) {
+    setTimeout(() => {
+      manager.start().catch((e) => console.error('auto-start failed:', e?.message ?? e))
+    }, 2000)
+  }
 })

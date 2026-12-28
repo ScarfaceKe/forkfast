@@ -39,6 +39,8 @@ whatsappBridgeRoutes.post('/connection', async (c) => {
     displayName: (body.displayName as string | null) ?? null,
     qrCode: (body.qrCode as string | null) ?? null,
     qrExpiresAt: (body.qrExpiresAt as string | null) ?? null,
+    pairingCode: (body.pairingCode as string | null) ?? null,
+    pairingCodeExpiresAt: (body.pairingCodeExpiresAt as string | null) ?? null,
     lastError: (body.lastError as string | null) ?? null,
     reconnectAttempts: typeof body.reconnectAttempts === 'number' ? body.reconnectAttempts : undefined,
     lastConnectedAt: (body.lastConnectedAt as string | null) ?? null,

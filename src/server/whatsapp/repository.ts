@@ -15,6 +15,8 @@ export interface ConnectionRow {
   display_name: string | null
   qr_code: string | null
   qr_expires_at: string | null
+  pairing_code: string | null
+  pairing_code_expires_at: string | null
   last_connected_at: string | null
   last_incoming_at: string | null
   last_outgoing_at: string | null
@@ -159,6 +161,8 @@ export async function updateConnection(db: D1Database, patch: Partial<{
   displayName: string | null
   qrCode: string | null
   qrExpiresAt: string | null
+  pairingCode: string | null
+  pairingCodeExpiresAt: string | null
   lastConnectedAt: string | null
   lastIncomingAt: string | null
   lastOutgoingAt: string | null
@@ -175,6 +179,8 @@ export async function updateConnection(db: D1Database, patch: Partial<{
     displayName: 'display_name',
     qrCode: 'qr_code',
     qrExpiresAt: 'qr_expires_at',
+    pairingCode: 'pairing_code',
+    pairingCodeExpiresAt: 'pairing_code_expires_at',
     lastConnectedAt: 'last_connected_at',
     lastIncomingAt: 'last_incoming_at',
     lastOutgoingAt: 'last_outgoing_at',

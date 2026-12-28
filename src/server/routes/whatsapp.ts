@@ -259,6 +259,72 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
     return jsonOk({ followups: rows })
   })
 
+  // --- Baileys service control (proxied to the separate Node service) -----
+  async function serviceCall(env: any, path: string, method = 'GET', body?: unknown): Promise<{ ok: boolean; status: number; data: any }> {
+    const base = (env.WHATSAPP_SERVICE_URL ?? '').trim().replace(/\/+$/, '')
+    const secret = (env.WHATSAPP_SERVICE_SECRET ?? '').trim()
+    if (!base) return { ok: false, status: 503, data: { error: 'service_not_configured', message: 'WHATSAPP_SERVICE_URL is not configured.' } }
+    if (!secret) return { ok: false, status: 503, data: { error: 'service_not_configured', message: 'WHATSAPP_SERVICE_SECRET is not configured.' } }
+    try {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      })
+      const data = await res.json().catch(() => null)
+      return { ok: res.ok, status: res.status, data }
+    } catch (err) {
+      return { ok: false, status: 502, data: { error: 'service_unreachable', message: String(err) } }
+    }
+  }
+
+  routes.get('/service/status', async (c) => {
+    const result = await serviceCall(c.env, '/status')
+    if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.message ?? 'Service call failed.')
+    return jsonOk({ state: result.data?.state ?? null })
+  })
+
+  routes.post('/service/connect', requireWrite, async (c) => {
+    const admin = c.get('admin')
+    const result = await serviceCall(c.env, '/connect', 'POST')
+    if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.error ?? result.data?.message ?? 'Connect failed.')
+    const db = requireDb(c.env)
+    await recordAudit(db, { action: 'whatsapp.service_connect', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_connection', entityId: 'default', request: c.req.raw })
+    return jsonOk({ state: result.data?.state ?? null })
+  })
+
+  routes.post('/service/disconnect', requireWrite, async (c) => {
+    const admin = c.get('admin')
+    const result = await serviceCall(c.env, '/disconnect', 'POST')
+    if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.error ?? result.data?.message ?? 'Disconnect failed.')
+    const db = requireDb(c.env)
+    await recordAudit(db, { action: 'whatsapp.service_disconnect', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_connection', entityId: 'default', request: c.req.raw })
+    return jsonOk({ state: result.data?.state ?? null })
+  })
+
+  routes.post('/service/logout', requireWrite, async (c) => {
+    const admin = c.get('admin')
+    const result = await serviceCall(c.env, '/logout', 'POST')
+    if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.error ?? result.data?.message ?? 'Logout failed.')
+    const db = requireDb(c.env)
+    await repo.updateConnection(db, { status: 'not_connected', qrCode: null, qrExpiresAt: null, pairingCode: null, pairingCodeExpiresAt: null, phoneNumber: null, displayName: null })
+    await recordAudit(db, { action: 'whatsapp.service_logout', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_connection', entityId: 'default', request: c.req.raw })
+    return jsonOk({ state: result.data?.state ?? null })
+  })
+
+  routes.post('/service/pairing-code', requireWrite, async (c) => {
+    const admin = c.get('admin')
+    const body = await readJson(c.req)
+    const phoneNumber = String(body.phoneNumber ?? '')
+    if (!phoneNumber) throw new ApiError(400, 'bad_request', 'phoneNumber is required.')
+    const result = await serviceCall(c.env, '/pairing-code', 'POST', { phoneNumber })
+    if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.error ?? result.data?.message ?? 'Pairing code request failed.')
+    const db = requireDb(c.env)
+    await repo.updateConnection(db, { pairingCode: result.data?.code ?? null, pairingCodeExpiresAt: new Date(Date.now() + 60_000).toISOString() })
+    await recordAudit(db, { action: 'whatsapp.pairing_code_requested', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_connection', entityId: 'default', metadata: { phoneNumber }, request: c.req.raw })
+    return jsonOk({ code: result.data?.code ?? null, state: result.data?.state ?? null })
+  })
+
   routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown WhatsApp endpoint.') })
   routes.onError((error) => handleApiError(error))
   return routes

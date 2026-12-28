@@ -13,8 +13,6 @@ import { useStore } from '../lib/store'
 import { basePrice } from '../shared/pricing'
 
 const SORTS = [
-  { value: 'popular', label: 'Most popular' },
-  { value: 'rating', label: 'Top rated' },
   { value: 'price-asc', label: 'Price: low to high' },
   { value: 'price-desc', label: 'Price: high to low' },
   { value: 'fastest', label: 'Fastest' },
@@ -43,7 +41,7 @@ export function MenuPage() {
   const status = useMenuStatus()
   const category = params.get('category') ?? 'all'
   const q = params.get('q') ?? ''
-  const sort = params.get('sort') ?? 'popular'
+  const sort = params.get('sort') ?? 'price-asc'
   const diet = (params.get('diet')?.split(',').filter(Boolean) ?? []) as DietTag[]
   const onlySaved = params.get('saved') === '1'
   const [query, setQuery] = useState(q)
@@ -53,7 +51,7 @@ export function MenuPage() {
   const update = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params)
     for (const [k, v] of Object.entries(patch)) {
-      if (v === null || v === '' || (k === 'category' && v === 'all') || (k === 'sort' && v === 'popular')) next.delete(k)
+      if (v === null || v === '' || (k === 'category' && v === 'all') || (k === 'sort' && v === 'price-asc')) next.delete(k)
       else next.set(k, v)
     }
     setParams(next, { replace: true })
@@ -77,13 +75,11 @@ export function MenuPage() {
         (!needle || `${d.name} ${d.description}`.toLowerCase().includes(needle)),
     )
     const by: Record<string, (a: (typeof MENU)[number], b: (typeof MENU)[number]) => number> = {
-      popular: (a, b) => b.reviews - a.reviews,
-      rating: (a, b) => b.rating - a.rating,
       'price-asc': (a, b) => basePrice(a) - basePrice(b),
       'price-desc': (a, b) => basePrice(b) - basePrice(a),
       fastest: (a, b) => a.minutes - b.minutes,
     }
-    return [...list].sort(by[sort] ?? by.popular)
+    return [...list].sort(by[sort] ?? by['price-asc'])
   }, [category, diet, onlySaved, q, saved, sort])
 
   const toggleDiet = (t: DietTag) => update({ diet: (diet.includes(t) ? diet.filter((x) => x !== t) : [...diet, t]).join(',') || null })

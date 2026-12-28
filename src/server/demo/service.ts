@@ -1,6 +1,6 @@
 import { getLead } from '../leads/repository'
 import { ApiError } from '../http/errors'
-import { CATEGORY_PRODUCTS, DEMO_STYLE_THEME, DEMO_THEMES, type DemoCategoryKey, type DemoContent, type DemoThemeKey } from '../../shared/demo'
+import { CATEGORY_PRODUCTS, DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme, type DemoCategoryKey, type DemoContent, type DemoThemeKey } from '../../shared/demo'
 import * as repo from './repository'
 import { nowIso } from '../db/client'
 
@@ -42,7 +42,7 @@ export async function generatePreview(
   const category = options.category ?? mapLeadCategory(lead.category)
   // Every category starts on the main Forkfast burger site style. An admin can
   // pick another colour theme, and customers can change it on the preview page.
-  const theme: DemoThemeKey = isDemoTheme(options.theme) ? options.theme : DEMO_STYLE_THEME
+  const theme: DemoThemeKey = !isLockedTheme(category) && isDemoTheme(options.theme) ? options.theme : DEMO_STYLE_THEME
 
   // Reuse existing draft preview for this lead if not regenerate
   if (!options.regenerate) {
@@ -87,11 +87,13 @@ export async function regeneratePreview(db: D1Database, adminId: string, preview
   const preview = await repo.getPreview(db, previewId)
   if (!preview) throw new ApiError(404, 'not_found', 'That preview does not exist.')
   const content = patch.content ?? (JSON.parse(preview.content) as DemoContent)
-  const theme: DemoThemeKey = isDemoTheme(patch.theme)
-    ? patch.theme
-    : isDemoTheme(preview.theme)
-      ? preview.theme
-      : DEMO_STYLE_THEME
+  const theme: DemoThemeKey = isLockedTheme(preview.category)
+    ? DEMO_STYLE_THEME
+    : isDemoTheme(patch.theme)
+      ? patch.theme
+      : isDemoTheme(preview.theme)
+        ? preview.theme
+        : DEMO_STYLE_THEME
   const version = (await repo.latestVersion(db, previewId)) + 1
   await repo.saveVersion(db, previewId, version, content, theme, adminId)
   await repo.updatePreview(db, previewId, { content, theme, status: 'draft' })

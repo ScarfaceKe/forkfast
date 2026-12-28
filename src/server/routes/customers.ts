@@ -10,6 +10,10 @@ import { enqueueJob } from '../jobs/queue'
 import { clientAddress, consumeRateLimit } from '../auth/rate-limit'
 import { recordSecurityEvent } from '../ops/monitor'
 import type { Env } from '../env'
+import * as orders from '../orders/service'
+import * as staffService from '../staff/service'
+import * as renewals from '../commercial/renewals'
+import * as maintenance from '../commercial/maintenance'
 
 async function otpHash(customerId: string, otp: string): Promise<string> {
   const encoder = new TextEncoder()
@@ -420,7 +424,9 @@ export function createPublicCustomerRoutes() {
     const formData = await c.req.formData()
     const file = formData.get('file') as File | null
     const rawCategory = (formData.get('category') as string) || 'other'
-    const category = ['logo', 'product', 'gallery', 'other'].includes(rawCategory) ? rawCategory : 'other'
+    const categoryMap: Record<string, string> = { product: 'product_photo', gallery: 'menu_image' }
+    const normalized = categoryMap[rawCategory] ?? rawCategory
+    const category = ['logo', 'product_photo', 'menu_image', 'other'].includes(normalized) ? normalized : 'other'
     if (!file) throw new ApiError(422, 'no_file', 'No file provided.')
 
     const { sniffFile, safeFilename } = await import('../leads/attachments')
@@ -482,21 +488,25 @@ export function createPublicCustomerRoutes() {
   routes.get('/websites/:id/assets/:assetId', async (c) => {
     const db = requireDb(c.env)
     const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
-    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
-    const customer = await customerRepo.getCustomerBySessionToken(db, token)
-    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
-
     const websiteId = c.req.param('id')
     const assetId = c.req.param('assetId')
     const website = await customerRepo.getWebsite(db, websiteId)
-    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
-
+    if (!website) throw new ApiError(404, 'not_found', 'Website not found.')
     if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'File storage is not configured.')
 
     const asset = await db.prepare(
       'SELECT * FROM customer_website_assets WHERE id = ? AND website_id = ?'
     ).bind(assetId, websiteId).first<any>()
     if (!asset) throw new ApiError(404, 'not_found', 'Asset not found.')
+
+    // Product photos may be shown on the public website. Logos and other
+    // assets stay private and need a valid customer session.
+    const publicAsset = asset.category === 'product_photo' || asset.category === 'menu_image'
+    if (!publicAsset) {
+      if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+      const customer = await customerRepo.getCustomerBySessionToken(db, token)
+      if (!customer || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+    }
 
     const object = await c.env.FILES.get(asset.storage_key)
     if (!object) throw new ApiError(404, 'not_found', 'The stored file is missing.')
@@ -563,6 +573,227 @@ export function createPublicCustomerRoutes() {
       await db.prepare('DELETE FROM customer_sessions WHERE token_hash = ?').bind(hashHex).run()
     }
     return jsonOk({ ok: true })
+  })
+
+  async function sessionCustomer(c: any) {
+    const db = requireDb(c.env)
+    const token = c.req.header('Authorization')?.replace('Bearer ', '') || c.req.query('token')
+    if (!token) throw new ApiError(401, 'unauthorized', 'Session token required.')
+    const customer = await customerRepo.getCustomerBySessionToken(db, token)
+    if (!customer) throw new ApiError(401, 'unauthorized', 'Invalid or expired session.')
+    return { db, customer }
+  }
+
+  async function requireOwnerWebsite(c: any, websiteId: string) {
+    const { db, customer } = await sessionCustomer(c)
+    const website = await customerRepo.getWebsite(db, websiteId)
+    if (!website || website.customerId !== customer.id) throw new ApiError(403, 'forbidden', 'Access denied.')
+    return { db, customer, website }
+  }
+
+  // --- Merchant menu, ordering, subscription and maintenance -------------
+  routes.get('/websites/:id/menu', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await orders.ensureMenuSeeded(db, website.id)
+    return jsonOk({ items: await orders.listMenuItems(db, website.id, false) })
+  })
+
+  routes.post('/websites/:id/menu', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const item = await orders.createMenuItem(db, website.id, body)
+    return jsonOk({ item }, { status: 201 })
+  })
+
+  routes.patch('/websites/:id/menu/:itemId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const item = await orders.updateMenuItem(db, website.id, c.req.param('itemId'), body)
+    return jsonOk({ item })
+  })
+
+  routes.delete('/websites/:id/menu/:itemId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await orders.deleteMenuItem(db, website.id, c.req.param('itemId'))
+    return jsonOk({ ok: true })
+  })
+
+  routes.post('/websites/:id/menu/:itemId/image', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const itemId = c.req.param('itemId')
+    const existing = await db.prepare('SELECT id FROM restaurant_menu_items WHERE id = ? AND website_id = ?').bind(itemId, website.id).first<any>()
+    if (!existing) throw new ApiError(404, 'not_found', 'Menu item not found.')
+    if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'File storage is not configured.')
+    const formData = await c.req.formData()
+    const file = formData.get('file') as File | null
+    if (!file) throw new ApiError(422, 'no_file', 'No file provided.')
+    const { sniffFile, safeFilename } = await import('../leads/attachments')
+    if (file.size === 0) throw new ApiError(422, 'empty_file', 'That file is empty.')
+    if (file.size > 5 * 1024 * 1024) throw new ApiError(413, 'file_too_large', 'Files must be 5 MB or smaller.')
+    const buffer = await file.arrayBuffer()
+    const sniffed = sniffFile(new Uint8Array(buffer.slice(0, 16)))
+    if (!sniffed || !sniffed.contentType.startsWith('image/')) throw new ApiError(415, 'unsupported_file', 'Only JPG, PNG and WebP images are accepted.')
+    const id = crypto.randomUUID()
+    const storageKey = `customers/${website.customerId}/websites/${website.id}/products/${id}${sniffed.extension}`
+    const now = new Date().toISOString()
+    await c.env.FILES.put(storageKey, buffer, { httpMetadata: { contentType: sniffed.contentType } })
+    const url = `/api/public/customers/websites/${website.id}/assets/${id}`
+    // Store the asset row so it can be served and deleted consistently.
+    await db.prepare(`INSERT INTO customer_website_assets (id, website_id, customer_id, category, original_filename, content_type, size_bytes, storage_key, sha256, created_at)
+      VALUES (?, ?, ?, 'product_photo', ?, ?, ?, ?, ?, ?)`).bind(
+      id, website.id, website.customerId, safeFilename(file.name), sniffed.contentType, buffer.byteLength,
+      storageKey,
+      await (async () => { const digest = await crypto.subtle.digest('SHA-256', buffer); return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') })(),
+      now,
+    ).run()
+    await orders.updateMenuItem(db, website.id, itemId, { imageUrl: url })
+    return jsonOk({ id, url })
+  })
+
+  routes.get('/websites/:id/categories', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ categories: await orders.listCategories(db, website.id) })
+  })
+
+  routes.post('/websites/:id/categories', async (c) => {
+    await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : ''
+    if (!name) throw new ApiError(422, 'validation_failed', 'Category name is required.')
+    return jsonOk({ category: name })
+  })
+
+  routes.patch('/websites/:id/categories/:category', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    const newName = typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : ''
+    if (!newName) throw new ApiError(422, 'validation_failed', 'New category name is required.')
+    await orders.renameCategory(db, website.id, decodeURIComponent(c.req.param('category')), newName)
+    return jsonOk({ ok: true })
+  })
+
+  routes.delete('/websites/:id/categories/:category', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await orders.deleteCategory(db, website.id, decodeURIComponent(c.req.param('category')))
+    return jsonOk({ ok: true })
+  })
+
+  routes.get('/websites/:id/staff', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ staff: await staffService.listStaff(db, website.id) })
+  })
+
+  routes.post('/websites/:id/staff', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const member = await staffService.createStaff(db, website.id, body)
+    return jsonOk({ staff: member }, { status: 201 })
+  })
+
+  routes.patch('/websites/:id/staff/:staffId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const member = await staffService.updateStaff(db, website.id, c.req.param('staffId'), body)
+    return jsonOk({ staff: member })
+  })
+
+  routes.delete('/websites/:id/staff/:staffId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await staffService.deleteStaff(db, website.id, c.req.param('staffId'))
+    return jsonOk({ ok: true })
+  })
+
+  routes.get('/websites/:id/analytics', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ analytics: await orders.getAnalytics(db, website.id) })
+  })
+
+  routes.get('/websites/:id/order-settings', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ settings: await orders.getOrderSettings(db, website.id) })
+  })
+
+  routes.put('/websites/:id/order-settings', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    return jsonOk({ settings: await orders.updateOrderSettings(db, website.id, body) })
+  })
+
+  routes.get('/websites/:id/orders', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ orders: await orders.listOrders(db, website.id) })
+  })
+
+  routes.post('/websites/:id/orders/:orderId/status', async (c) => {
+    const { db, customer, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    if (body.paymentStatus !== undefined || body.payment_status !== undefined) {
+      throw new ApiError(403, 'payment_status_read_only', 'Payment status is set only by a verified payment callback.')
+    }
+    const status = typeof body.status === 'string' ? body.status : ''
+    const order = await orders.updateOrderStatus(
+      db, website.id, c.req.param('orderId'), status as orders.OrderStatus, customer.id, typeof body.note === 'string' ? body.note : undefined,
+    )
+    return jsonOk({ order })
+  })
+
+  routes.get('/websites/:id/subscription', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const subscription = await renewals.getWebsiteSubscription(db, website.id)
+    return jsonOk({
+      packageType: website.packageType ?? 'monthly',
+      lifetimeExempt: (website.packageType ?? 'monthly') === 'lifetime',
+      subscription,
+      invoices: await renewals.listInvoices(db, website.id),
+    })
+  })
+
+  routes.post('/websites/:id/subscription/invoices/:invoiceId/pay', async (c) => {
+    const { db, customer, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const limit = await consumeRateLimit(db, `sub-pay:${customer.id}:${c.req.param('invoiceId')}`, { limit: 5, windowSeconds: 60 })
+    if (!limit.allowed) throw new ApiError(429, 'too_many_attempts', 'Too many payment requests. Wait a minute and try again.')
+    const result = await renewals.startSubscriptionPayment(c.env, db, website.id, c.req.param('invoiceId'))
+    await recordAudit(db, {
+      action: 'subscription.pay_now',
+      actor: { id: customer.id, email: customer.email },
+      entityType: 'subscription_invoice',
+      entityId: c.req.param('invoiceId'),
+      metadata: { websiteId: website.id },
+      request: c.req.raw,
+    })
+    return jsonOk(result)
+  })
+
+  routes.get('/websites/:id/maintenance', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ requests: await maintenance.listMaintenanceRequests(db, website.id), lifetimeFeeMinor: maintenance.LIFETIME_ASSISTED_MAINTENANCE_MINOR })
+  })
+
+  routes.post('/websites/:id/maintenance', async (c) => {
+    const { db, customer, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const request = await maintenance.createMaintenanceRequest(db, customer.id, website.id, String(body.subject ?? 'Maintenance request'), String(body.message ?? ''))
+    return jsonOk({ request }, { status: 201 })
+  })
+
+  routes.post('/maintenance/:id/approve', async (c) => {
+    const { db, customer } = await sessionCustomer(c)
+    const request = await maintenance.approveMaintenanceCharge(db, customer.id, c.req.param('id'))
+    return jsonOk({ request })
+  })
+
+  routes.post('/maintenance/:id/pay', async (c) => {
+    const { db, customer } = await sessionCustomer(c)
+    const testMode = (c.env.MPESA_TEST_MODE ?? '').toLowerCase() === 'true'
+    const request = await maintenance.payMaintenanceCharge(db, customer.id, c.req.param('id'), testMode)
+    return jsonOk({ request })
   })
 
   // Get customer's websites (requires session token)

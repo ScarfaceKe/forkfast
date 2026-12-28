@@ -39,8 +39,8 @@ bun run typecheck
   - `CATEGORIES` and `MENU`: the dishes, with sizes and extras.
   - `FLASH_DEALS`: percent off per dish. Deal prices apply everywhere the dish
     appears, and each timer restarts on its cycle so the demo always has one running.
-  - `PROMO_CODES`: `FIRSTBITE` (20% off over $15), `FREESHIP` (free delivery
-    over $20) and `FEAST10` ($10 off over $50).
+  - `PROMO_CODES`: `FIRSTBITE` (20% off over KSh 15), `FREESHIP` (free delivery
+    over KSh 20) and `FEAST10` (KSh 10 off over KSh 50).
   - `HERO`, `PROMOS`, `TOP_PICKS`, `STEPS`, `STATS`, `REVIEWS`, `ABOUT`, `NAV`, `FOOTER`.
 - **Photos all go through one constant, `PHOTOS`, in `src/data.ts`.** The
   placeholders are generated studio cut-outs (transparent WebP) in
@@ -412,6 +412,46 @@ local Resend stub (wrong-key and missing-key paths return retryable errors and
 store nothing), not against a live Resend account. The remaining blockers
 before real outreach are the account, key, verified domain and DNS records.
 
+### Ordering, renewals and maintenance (Prompt 17)
+
+Purchased websites now have a real ordering flow built on the existing
+customer website, onboarding, MegaPay and job records. Migration **v18** adds
+`restaurant_menu_items`, `restaurant_settings`, `restaurant_orders`,
+`restaurant_order_items`, `restaurant_order_events` and `subscription_invoices`.
+
+- **Live site ordering** — a launched website (`/site/:ref` or its subdomain)
+  seeds its menu from onboarding data and shows a working cart and checkout.
+  Public APIs: `GET /api/public/sites/:ref/menu`,
+  `POST /api/public/sites/:ref/orders`, `GET /api/public/sites/:ref/orders/:id?token=`
+  and `POST /api/public/sites/:ref/orders/:id/pay`. Prices are always calculated
+  on the server from stored menu items; the browser never sends totals.
+- **Restaurant payment** — food orders are paid only by an explicit customer
+  action through that restaurant's own MegaPay connection (encrypted key).
+  Verified webhooks or transaction checks mark the order paid; the merchant
+  cannot set payment status from the browser. Failed or cancelled payments
+  leave the order unpaid.
+- **Merchant management** (customer session token): menu item create/edit/
+  delete, order settings (delivery, collection, fees, minimum order, delivery
+  areas, hours), order list and status transitions, billing, and maintenance.
+  Endpoints live under `/api/public/customers/websites/:id/...`.
+- **Pricing** — a fresh database now defaults to **KSh 3,000 setup + KSh 5,000
+  monthly = KSh 8,000 initial**, lifetime **KSh 30,000**, and no extra monthly
+  maintenance fee (basic maintenance is included for monthly customers).
+  Pricing edits are audited and copied into each purchase's price snapshot.
+- **Renewals** — the daily `subscriptions.renewals` job only creates invoices
+  and reminder records inside the 3-day window and applies the 7-day grace
+  period (then suspension, data preserved). It never starts an STK Push. The
+  customer chooses **Pay Now**, which calls the platform MegaPay connection;
+  lifetime purchases have no subscription row and are never billed or suspended.
+- **Maintenance** — monthly requests are included (KSh 0). Lifetime requests
+  are KSh 500 each and cannot start until the customer approves the charge and
+  pays it. Major development stays separately quoted via service quotations.
+- **Burger lock** — the burger template is locked to Deep Green + Golden Yellow;
+  other categories can pick any of the six approved themes without changing layout.
+
+The full Prompt 17 audit, acceptance matrix and known gaps are in
+[`docs/prompt17-report.md`](docs/prompt17-report.md).
+
 ### Database and migrations
 
 D1 is the database (`wrangler.jsonc` for local dev; Sites injects the hosted
@@ -464,8 +504,9 @@ Failed jobs are visible at `/admin/jobs` and can be retried there.
 | `BUSINESS_TIMEZONE`, `SALES_CURRENCY` | Defaults: `Africa/Nairobi`, `KES` |
 
 See `.dev.vars.example`. Secrets belong in the deployment's secret store, never
-in the repo or the client bundle. Kenyan localisation applies to restaurant
-tenants only: the Forkfast demo keeps its USD prices and San Francisco content.
+in the repo or the client bundle. The storefront demo now uses KES pricing and
+Nairobi contact details; AI cost estimates remain in USD because providers bill
+in USD.
 
 ### Tests
 

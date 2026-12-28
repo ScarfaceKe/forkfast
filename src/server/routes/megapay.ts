@@ -89,6 +89,17 @@ async function processWebhook(db: D1Database, env: Env, rawBody: string, request
       )
       .bind(verification.transactionId || tx.transaction_id, receipt, verification.resultCode || String(payload.ResponseCode), verification.resultDesc || payload.ResponseDescription, now, now, now, tx.id)
       .run()
+    if ((result.meta?.changes ?? 0) > 0) {
+      const { markOrderPaid } = await import('../orders/service')
+      const { confirmSubscriptionInvoice } = await import('../commercial/renewals')
+      if (tx.order_type === 'food_order' && tx.order_id) {
+        await markOrderPaid(db, tx.order_id, receipt).catch(() => undefined)
+      }
+      if (tx.order_type === 'subscription' && tx.order_id) {
+        const invoice = await db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').bind(tx.order_id).first<any>()
+        if (invoice) await confirmSubscriptionInvoice(db, invoice, receipt).catch(() => undefined)
+      }
+    }
     if ((result.meta?.changes ?? 0) > 0 && receipt) {
       await db
         .prepare(
@@ -113,6 +124,10 @@ async function processWebhook(db: D1Database, env: Env, rawBody: string, request
       )
       .bind(verification.status, verification.resultCode, verification.resultDesc, now, now, tx.id)
       .run()
+    if (tx.order_type === 'food_order' && tx.order_id) {
+      const { markOrderPaymentFailed } = await import('../orders/service')
+      await markOrderPaymentFailed(db, tx.order_id).catch(() => undefined)
+    }
     await reportIncident(db, {
       fingerprint: `payment.verification_failed:${tx.id}`,
       severity: 'high',
@@ -230,6 +245,15 @@ export function createAdminMegaPayRoutes() {
         .prepare(`INSERT OR IGNORE INTO payment_receipts (id, transaction_id, receipt_number, amount_minor, currency, paid_at, created_at) VALUES (?, ?, ?, ?, 'KES', ?, ?)`)
         .bind(crypto.randomUUID(), tx.id, result.transactionReceipt, tx.amount_minor, now, now)
         .run()
+    }
+    if (result.verified) {
+      const { markOrderPaid } = await import('../orders/service')
+      const { confirmSubscriptionInvoice } = await import('../commercial/renewals')
+      if (tx.order_type === 'food_order' && tx.order_id) await markOrderPaid(db, tx.order_id, result.transactionReceipt).catch(() => undefined)
+      if (tx.order_type === 'subscription' && tx.order_id) {
+        const invoice = await db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').bind(tx.order_id).first<any>()
+        if (invoice) await confirmSubscriptionInvoice(db, invoice, result.transactionReceipt).catch(() => undefined)
+      }
     }
     return jsonOk({
       resultCode: result.resultCode,
@@ -446,6 +470,15 @@ export function createPublicMegaPayRoutes() {
         .prepare(`INSERT OR IGNORE INTO payment_receipts (id, transaction_id, receipt_number, amount_minor, currency, paid_at, created_at) VALUES (?, ?, ?, ?, 'KES', ?, ?)`)
         .bind(crypto.randomUUID(), tx.id, result.transactionReceipt, tx.amount_minor, now, now)
         .run()
+    }
+    if (result.verified) {
+      const { markOrderPaid } = await import('../orders/service')
+      const { confirmSubscriptionInvoice } = await import('../commercial/renewals')
+      if (tx.order_type === 'food_order' && tx.order_id) await markOrderPaid(db, tx.order_id, result.transactionReceipt).catch(() => undefined)
+      if (tx.order_type === 'subscription' && tx.order_id) {
+        const invoice = await db.prepare('SELECT * FROM subscription_invoices WHERE id = ?').bind(tx.order_id).first<any>()
+        if (invoice) await confirmSubscriptionInvoice(db, invoice, result.transactionReceipt).catch(() => undefined)
+      }
     } else if (!result.verified) {
       await reportIncident(db, {
         fingerprint: `payment.verification_failed:${tx.id}`,

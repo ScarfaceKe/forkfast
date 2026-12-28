@@ -82,6 +82,13 @@ internalRoutes.post('/tick', async (c) => {
     } catch {
       // A backup enqueue failure must not fail the tick response.
     }
+    // Daily renewal invoice/reminder pass. It never initiates a payment.
+    try {
+      const { ensureRenewalCycleQueued } = await import('../commercial/renewals')
+      await ensureRenewalCycleQueued(db)
+    } catch {
+      // A renewal enqueue failure must not fail the tick response.
+    }
     await recordAudit(db, { action: 'system.tick', metadata: { ...summary, at: nowIso() }, request: c.req.raw })
 
     const body: TickResponse = summary

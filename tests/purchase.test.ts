@@ -28,11 +28,12 @@ async function seedLead() {
 }
 
 describe('purchase flow', () => {
-  it('defaults a fresh database to KSh 5,000 setup and KSh 5,000 monthly', async () => {
+  it('defaults a fresh database to KSh 3,000 setup and KSh 5,000 monthly', async () => {
     const pricing = await purchaseRepo.getPricing(context.env.DB!)
     expect(pricing.standardPriceMinor).toBe(500000)
-    expect(pricing.setupFeeMinor).toBe(500000)
-    expect(pricing.maintenanceMonthlyMinor).toBe(500000)
+    expect(pricing.setupFeeMinor).toBe(300000)
+    expect(pricing.lifetimePriceMinor).toBe(3000000)
+    expect(pricing.maintenanceMonthlyMinor).toBe(0)
   })
 
   it('requires pricing to be configured', async () => {

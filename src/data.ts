@@ -5,20 +5,20 @@
 export const SITE = {
   name: 'Forkfast',
   tagline: 'Fast food, made fresh and delivered hot.',
-  phone: '+1 (415) 555-0142',
-  phoneHref: 'tel:+14155550142',
+  phone: '+254 700 000 000',
+  phoneHref: 'tel:+254700000000',
   email: 'hello@forkfast.example',
-  address: '218 Valencia Street, San Francisco, CA 94103',
+  address: 'Nairobi, Kenya',
   hours: [
     { days: 'Monday to Thursday', time: '11:00 to 23:00' },
     { days: 'Friday and Saturday', time: '11:00 to 01:00' },
     { days: 'Sunday', time: '12:00 to 22:00' },
   ],
-  currency: 'USD',
-  deliveryFee: 2.99,
-  freeDeliveryOver: 30,
+  currency: 'KES',
+  deliveryFee: 150,
+  freeDeliveryOver: 1500,
   serviceFeeRate: 0.05,
-  taxRate: 0.0863,
+  taxRate: 0.16,
   deliveryMinutes: [25, 35] as const,
   pickupMinutes: [12, 18] as const,
 }
@@ -99,8 +99,6 @@ export interface Dish {
   photo: PhotoKey
   price: number
   compareAt?: number
-  rating: number
-  reviews: number
   minutes: number
   calories: number
   description: string
@@ -138,8 +136,6 @@ export const MENU: Dish[] = [
     category: 'burgers',
     photo: 'burger',
     price: 11.5,
-    rating: 4.8,
-    reviews: 1240,
     minutes: 18,
     calories: 780,
     description: 'Two smashed beef patties, aged cheddar, pickled red onion, tomato and our house sauce on a toasted sesame bun.',
@@ -154,8 +150,6 @@ export const MENU: Dish[] = [
     category: 'burgers',
     photo: 'veggieBurger',
     price: 10.5,
-    rating: 4.5,
-    reviews: 412,
     minutes: 16,
     calories: 560,
     description: 'A chickpea and herb patty with tomato, crisp lettuce and smoked paprika mayo on a wholewheat bun.',
@@ -169,8 +163,6 @@ export const MENU: Dish[] = [
     category: 'burgers',
     photo: 'chickenBurger',
     price: 10.95,
-    rating: 4.5,
-    reviews: 866,
     minutes: 18,
     calories: 690,
     description: 'Buttermilk fried chicken thigh, slaw, pickles and honey hot sauce in a brioche bun.',
@@ -185,8 +177,6 @@ export const MENU: Dish[] = [
     category: 'pizza',
     photo: 'pizzaMargherita',
     price: 14,
-    rating: 4.8,
-    reviews: 958,
     minutes: 30,
     calories: 980,
     description: 'San Marzano tomato, fior di latte, fresh basil and olive oil on a 48-hour sourdough base.',
@@ -201,8 +191,6 @@ export const MENU: Dish[] = [
     category: 'pizza',
     photo: 'pizzaPepperoni',
     price: 15.5,
-    rating: 4.7,
-    reviews: 704,
     minutes: 30,
     calories: 1120,
     description: 'A fiery favourite: smoky BBQ chicken, pepperoni, black olives, jalapeños and a kick of chili.',
@@ -216,8 +204,6 @@ export const MENU: Dish[] = [
     category: 'fried',
     photo: 'fries',
     price: 6.5,
-    rating: 4.6,
-    reviews: 531,
     minutes: 10,
     calories: 620,
     description: 'Skin-on fries with cheddar sauce, crispy shallots and chives.',
@@ -233,8 +219,6 @@ export const MENU: Dish[] = [
     category: 'fried',
     photo: 'wings',
     price: 13.5,
-    rating: 4.7,
-    reviews: 689,
     minutes: 20,
     calories: 1240,
     description: 'Eight pieces of double-dipped fried chicken with a choice of honey mustard or buffalo dip.',
@@ -255,8 +239,6 @@ export const MENU: Dish[] = [
     category: 'fried',
     photo: 'hotdog',
     price: 7.25,
-    rating: 4.4,
-    reviews: 288,
     minutes: 12,
     calories: 540,
     description: 'An all-beef frank in a soft roll with yellow mustard, ketchup and crispy onions.',
@@ -272,8 +254,6 @@ export const MENU: Dish[] = [
     category: 'wraps',
     photo: 'wrap',
     price: 9.5,
-    rating: 4.5,
-    reviews: 377,
     minutes: 12,
     calories: 610,
     description: 'Grilled chicken, romaine, parmesan, roasted peppers and caesar dressing in a toasted tortilla.',
@@ -286,8 +266,6 @@ export const MENU: Dish[] = [
     category: 'wraps',
     photo: 'tacos',
     price: 10.25,
-    rating: 4.6,
-    reviews: 452,
     minutes: 15,
     calories: 640,
     description: 'Two crunchy tacos with slow-cooked beef, pico de gallo, shredded lettuce and lime crema.',
@@ -303,8 +281,6 @@ export const MENU: Dish[] = [
     category: 'healthy',
     photo: 'salad',
     price: 9.75,
-    rating: 4.8,
-    reviews: 603,
     minutes: 8,
     calories: 320,
     description: 'Mixed leaves, cherry tomatoes, cucumber, red onion and feta with a lemon and herb dressing.',
@@ -321,8 +297,6 @@ export const MENU: Dish[] = [
     category: 'healthy',
     photo: 'soup',
     price: 6.75,
-    rating: 4.8,
-    reviews: 341,
     minutes: 8,
     calories: 290,
     description: 'Slow-roasted tomatoes and red pepper, finished with a swirl of cream and croutons.',
@@ -335,8 +309,6 @@ export const MENU: Dish[] = [
     category: 'healthy',
     photo: 'pasta',
     price: 12.5,
-    rating: 4.7,
-    reviews: 389,
     minutes: 20,
     calories: 820,
     description: 'Fresh tagliatelle with chestnut mushrooms, garlic, thyme and parmesan cream.',
@@ -349,8 +321,6 @@ export const MENU: Dish[] = [
     category: 'desserts',
     photo: 'cake',
     price: 5.5,
-    rating: 4.8,
-    reviews: 722,
     minutes: 5,
     calories: 620,
     description: 'Dark chocolate sponge, milk chocolate ganache and white chocolate cream, topped with a cherry.',
@@ -363,8 +333,6 @@ export const MENU: Dish[] = [
     category: 'drinks',
     photo: 'shake',
     price: 4.95,
-    rating: 4.6,
-    reviews: 298,
     minutes: 5,
     calories: 480,
     description: 'Thick strawberry milkshake with whipped cream and a cherry.',
@@ -389,7 +357,6 @@ export const HERO = {
   cta: 'Order now',
   quote: 'The best burger I have had in ages. Super fast delivery too.',
   customers: '1,500+ happy customers',
-  rating: 4.8,
 }
 
 export const PROMOS = {
@@ -436,7 +403,6 @@ export const STEPS = [
 
 export const STATS = [
   { value: '28 min', label: 'average delivery' },
-  { value: '4.8', label: 'average rating' },
   { value: '1,500+', label: 'orders a week' },
   { value: '7', label: 'kitchens under one roof' },
 ]
@@ -454,9 +420,9 @@ export interface PromoCode {
 }
 
 export const PROMO_CODES: PromoCode[] = [
-  { code: 'FIRSTBITE', kind: 'percent', value: 20, minSubtotal: 15, title: '20% off your first order', detail: 'On orders over $15.' },
-  { code: 'FREESHIP', kind: 'delivery', value: 0, minSubtotal: 20, title: 'Free delivery', detail: 'On orders over $20, any day.' },
-  { code: 'FEAST10', kind: 'flat', value: 10, minSubtotal: 50, title: '$10 off a feast', detail: 'On orders over $50. Perfect for the table.' },
+  { code: 'FIRSTBITE', kind: 'percent', value: 20, minSubtotal: 15, title: '20% off your first order', detail: 'On orders over KSh 15.' },
+  { code: 'FREESHIP', kind: 'delivery', value: 0, minSubtotal: 20, title: 'Free delivery', detail: 'On orders over KSh 20, any day.' },
+  { code: 'FEAST10', kind: 'flat', value: 10, minSubtotal: 50, title: 'KSh 10 off a feast', detail: 'On orders over KSh 50. Perfect for the table.' },
 ]
 
 export const findPromo = (code: string) => PROMO_CODES.find((p) => p.code === code.trim().toUpperCase())
@@ -473,14 +439,7 @@ export interface Review {
   body: string
 }
 
-export const REVIEWS: Review[] = [
-  { name: 'Priya S.', avatar: 0, rating: 5, date: '2026-11-02', dish: 'signature-smash-burger', body: 'The best burger I have had in ages. It arrived in 22 minutes and the bun was still warm. Already ordered again.' },
-  { name: 'Marcus T.', avatar: 1, rating: 5, date: '2026-10-29', dish: 'margherita-pizza', body: 'Proper sourdough crust and the basil is actually fresh. Our Friday night order now.' },
-  { name: 'Lena K.', avatar: 2, rating: 4, date: '2026-10-24', dish: 'fresh-garden-salad', body: 'Big portion, crunchy, and the dressing comes on the side so nothing goes soggy. Would love more feta.' },
-  { name: 'Diego R.', avatar: 3, rating: 5, date: '2026-10-21', dish: 'crispy-chicken-bucket', body: 'Crispy all the way through the ride home. The buffalo dip is dangerous.' },
-  { name: 'Hannah W.', avatar: 4, rating: 5, date: '2026-10-17', dish: 'triple-chocolate-cake', body: 'Ordered one slice to share. Did not share. Rich without being heavy.' },
-  { name: 'Sam O.', avatar: 5, rating: 4, date: '2026-10-12', dish: 'street-beef-tacos', body: 'Great tacos and the tracking was spot on. The lime crema makes it.' },
-]
+export const REVIEWS: Review[] = []
 
 // ---------------------------------------------------------------------------
 // About
@@ -509,7 +468,7 @@ export const NAV = [
 ]
 
 export const FOOTER = {
-  blurb: 'Fast food made fresh in San Francisco, delivered hot in about 30 minutes or ready to collect.',
+  blurb: 'Fast food made fresh in Nairobi, delivered hot in about 30 minutes or ready to collect.',
   columns: [
     { title: 'Order', links: [{ to: '/menu', label: 'Full menu' }, { to: '/offers', label: 'Offers and codes' }, { to: '/orders', label: 'Track an order' }] },
     { title: 'Forkfast', links: [{ to: '/about', label: 'About us' }, { to: '/reviews', label: 'Reviews' }, { to: '/about#contact', label: 'Contact' }] },

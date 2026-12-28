@@ -241,6 +241,7 @@ export function CustomerPortal() {
             )}
           </div>
         )}
+        <MerchantPanel websiteId={selectedWebsite.id} token={token} />
       </div>
     )
   }
@@ -261,6 +262,287 @@ export function CustomerPortal() {
           </div>
         ))}
         {websites.length === 0 && <p className="text-gray-500">No websites yet.</p>}
+      </div>
+    </div>
+  )
+}
+
+function MerchantPanel({ websiteId, token }: { websiteId: string; token: string }) {
+  const base = `/api/public/customers/websites/${websiteId}`
+  const [menu, setMenu] = useState<any[]>([])
+  const [orders, setOrders] = useState<any[]>([])
+  const [billing, setBilling] = useState<any>(null)
+  const [requests, setRequests] = useState<any[]>([])
+  const [settings, setSettings] = useState<any>(null)
+  const [categories, setCategories] = useState<string[]>([])
+  const [staff, setStaff] = useState<any[]>([])
+  const [analytics, setAnalytics] = useState<any>(null)
+  const [newCategory, setNewCategory] = useState('')
+  const [newStaff, setNewStaff] = useState({ name: '', email: '', phone: '', role: 'staff' })
+  const [message, setMessage] = useState('')
+  const [newItem, setNewItem] = useState({ name: '', price: '', description: '', category: '', variant: '', extra: '' })
+  const [maint, setMaint] = useState({ subject: '', message: '' })
+
+  const auth = { Authorization: `Bearer ${token}` }
+  const call = async (path: string, init: RequestInit = {}) => {
+    const res = await fetch(base + path, { ...init, headers: { 'Content-Type': 'application/json', ...auth, ...(init.headers || {}) } })
+    const body: any = await res.json().catch(() => null)
+    if (!res.ok) throw new Error(body?.error?.message || 'Request failed.')
+    return body?.data
+  }
+  const load = async () => {
+    try {
+      const [m, o, b, r, s, c, st, a] = await Promise.all([call('/menu'), call('/orders'), call('/subscription'), call('/maintenance'), call('/order-settings'), call('/categories'), call('/staff'), call('/analytics')])
+      setMenu(m.items || []); setOrders(o.orders || []); setBilling(b); setRequests(r.requests || []); setSettings(s.settings); setCategories(c.categories || []); setStaff(st.staff || []); setAnalytics(a.analytics)
+    } catch (e: any) { setMessage(e.message) }
+  }
+  useEffect(() => { load() }, [websiteId, token])
+
+  const addItem = async () => {
+    try {
+      const priceMinor = Math.round(Number(newItem.price || 0) * 100)
+      const variants = newItem.variant.trim() ? newItem.variant.split(',').map((v) => ({ name: v.trim().split(':')[0].trim(), priceMinor: Math.round(Number(v.split(':')[1] || 0) * 100) })) : []
+      const extras = newItem.extra.trim() ? newItem.extra.split(',').map((v) => ({ name: v.trim().split(':')[0].trim(), priceMinor: Math.round(Number(v.split(':')[1] || 0) * 100) })) : []
+      await call('/menu', { method: 'POST', body: JSON.stringify({ name: newItem.name, description: newItem.description, category: newItem.category || null, priceMinor, variants, extras }) })
+      setNewItem({ name: '', price: '', description: '', category: '', variant: '', extra: '' }); setMessage('Menu item saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const updateItem = async (id: string, patch: Record<string, unknown>) => {
+    try { await call(`/menu/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const removeItem = async (id: string) => {
+    try { await call(`/menu/${id}`, { method: 'DELETE' }); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const uploadImage = async (itemId: string, file: File) => {
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`${base}/menu/${itemId}/image`, { method: 'POST', headers: { ...auth }, body: form })
+      const body: any = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(body?.error?.message || 'Image upload failed.')
+      setMessage('Image uploaded.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const addCategory = async () => {
+    try {
+      const name = newCategory.trim()
+      if (!name) return
+      await call('/categories', { method: 'POST', body: JSON.stringify({ name }) })
+      setNewCategory(''); setMessage('Category added.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const renameCategory = async (oldName: string) => {
+    try {
+      const name = window.prompt('New category name', oldName)
+      if (!name || name === oldName) return
+      await call(`/categories/${encodeURIComponent(oldName)}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+      setMessage('Category renamed.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const deleteCategory = async (name: string) => {
+    try { await call(`/categories/${encodeURIComponent(name)}`, { method: 'DELETE' }); setMessage('Category removed.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const addStaff = async () => {
+    try {
+      await call('/staff', { method: 'POST', body: JSON.stringify(newStaff) })
+      setNewStaff({ name: '', email: '', phone: '', role: 'staff' }); setMessage('Staff member added.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const removeStaff = async (id: string) => {
+    try { await call(`/staff/${id}`, { method: 'DELETE' }); setMessage('Staff member removed.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const saveSettings = async () => {
+    try {
+      await call('/order-settings', { method: 'PUT', body: JSON.stringify({
+        deliveryEnabled: Boolean(settings.deliveryEnabled), collectionEnabled: Boolean(settings.collectionEnabled),
+        deliveryFeeMinor: Math.round(Number(settings.deliveryFeeMinor || 0)), minOrderMinor: Math.round(Number(settings.minOrderMinor || 0)),
+      }) })
+      setMessage('Order settings saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const setOrderStatus = async (orderId: string, status: string) => {
+    try { await call(`/orders/${orderId}/status`, { method: 'POST', body: JSON.stringify({ status }) }); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const payInvoice = async (invoiceId: string) => {
+    try { const r = await call(`/subscription/invoices/${invoiceId}/pay`, { method: 'POST', body: '{}' }); setMessage('Payment request sent: ' + r.checkoutRequestId); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const sendMaint = async () => {
+    try { await call('/maintenance', { method: 'POST', body: JSON.stringify(maint) }); setMaint({ subject: '', message: '' }); setMessage('Maintenance request sent.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const approveMaint = async (id: string) => {
+    try { await fetch(`/api/public/customers/maintenance/${id}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: '{}' }); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const payMaint = async (id: string) => {
+    try {
+      const res = await fetch(`/api/public/customers/maintenance/${id}/pay`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: '{}' })
+      const body: any = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(body?.error?.message || 'Payment failed.')
+      await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+
+  const nextStatus: Record<string, string[]> = {
+    pending_payment: ['cancelled'], paid_awaiting_confirmation: ['accepted', 'rejected', 'cancelled'], accepted: ['preparing', 'rejected', 'cancelled'],
+    preparing: ['ready_for_collection', 'ready_for_dispatch', 'cancelled'], ready_for_collection: ['completed', 'cancelled'],
+    ready_for_dispatch: ['out_for_delivery', 'cancelled'], out_for_delivery: ['completed'], completed: [], rejected: [], cancelled: [], payment_failed: ['cancelled'],
+  }
+
+  return (
+    <div className="grid gap-6">
+      {message && <p className="text-sm text-blue-700">{message}</p>}
+      <div className="bg-white p-6 rounded-lg shadow">
+        <h2 className="text-xl font-semibold mb-3">Menu</h2>
+        <div className="grid gap-2 mb-4">
+          {menu.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center gap-2 border-b pb-2">
+              <span className="font-medium">{item.name}</span>
+              {item.category && <span className="text-xs bg-gray-100 px-2 py-1 rounded">{item.category}</span>}
+              {item.imageUrl && <img src={item.imageUrl} alt={item.name} className="w-10 h-10 object-cover rounded" />}
+              <span className="text-sm text-gray-600">KSh {(item.priceMinor / 100).toLocaleString()}</span>
+              <span className="text-xs text-gray-500">{item.variants.length} variant(s), {item.extras.length} extra(s)</span>
+              <button className="text-xs border px-2 py-1 rounded" onClick={() => updateItem(item.id, { available: !item.available })}>{item.available ? 'Available' : 'Unavailable'}</button>
+              <button className="text-xs border px-2 py-1 rounded" onClick={() => { const p = window.prompt('New price in KSh', String(item.priceMinor / 100)); if (p) updateItem(item.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
+              <label className="text-xs border px-2 py-1 rounded cursor-pointer">
+                Upload image
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadImage(item.id, f); e.currentTarget.value = '' }} />
+              </label>
+              <button className="text-xs text-red-600" onClick={() => removeItem(item.id)}>Delete</button>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-2 max-w-md">
+          <input className="border p-2 rounded" placeholder="Item name" value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Description" value={newItem.description} onChange={e => setNewItem({ ...newItem, description: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Category" value={newItem.category} onChange={e => setNewItem({ ...newItem, category: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Price in KSh" value={newItem.price} onChange={e => setNewItem({ ...newItem, price: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Variants e.g. Large:150, Small:0" value={newItem.variant} onChange={e => setNewItem({ ...newItem, variant: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Extras e.g. Cheese:50, Drink:80" value={newItem.extra} onChange={e => setNewItem({ ...newItem, extra: e.target.value })} />
+          <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={addItem}>Add menu item</button>
+        </div>
+      </div>
+
+      <div className="bg-white p-6 rounded-lg shadow">
+        <h2 className="text-xl font-semibold mb-3">Categories</h2>
+        <div className="flex gap-2 mb-3">
+          <input className="border p-2 rounded flex-1" placeholder="New category" value={newCategory} onChange={e => setNewCategory(e.target.value)} />
+          <button className="bg-green-600 text-white px-3 py-2 rounded" onClick={addCategory}>Add</button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <span key={c} className="inline-flex items-center gap-1 border px-2 py-1 rounded text-sm">
+              {c}
+              <button className="text-xs text-blue-600" onClick={() => renameCategory(c)}>rename</button>
+              <button className="text-xs text-red-600" onClick={() => deleteCategory(c)}>delete</button>
+            </span>
+          ))}
+          {categories.length === 0 && <p className="text-sm text-gray-500">No categories yet.</p>}
+        </div>
+      </div>
+
+      <div className="bg-white p-6 rounded-lg shadow">
+        <h2 className="text-xl font-semibold mb-3">Staff permissions</h2>
+        <div className="grid gap-2 max-w-md mb-4">
+          <input className="border p-2 rounded" placeholder="Name" value={newStaff.name} onChange={e => setNewStaff({ ...newStaff, name: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Email" value={newStaff.email} onChange={e => setNewStaff({ ...newStaff, email: e.target.value })} />
+          <input className="border p-2 rounded" placeholder="Phone" value={newStaff.phone} onChange={e => setNewStaff({ ...newStaff, phone: e.target.value })} />
+          <select className="border p-2 rounded" value={newStaff.role} onChange={e => setNewStaff({ ...newStaff, role: e.target.value })}>
+            <option value="manager">Manager</option>
+            <option value="staff">Staff</option>
+            <option value="kitchen">Kitchen</option>
+            <option value="delivery">Delivery</option>
+          </select>
+          <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={addStaff}>Add staff member</button>
+        </div>
+        {staff.map((s) => (
+          <div key={s.id} className="border-b py-2 flex flex-wrap gap-2 items-center text-sm">
+            <span className="font-medium">{s.name}</span>
+            <span className="text-xs">{s.role}</span>
+            <span className="text-xs text-gray-500">{s.email || s.phone || ''}</span>
+            <button className="text-xs text-red-600" onClick={() => removeStaff(s.id)}>Remove</button>
+          </div>
+        ))}
+      </div>
+
+      {analytics && (
+        <div className="bg-white p-6 rounded-lg shadow">
+          <h2 className="text-xl font-semibold mb-3">Basic analytics</h2>
+          <p className="text-sm">Orders: {analytics.totalOrders} · Paid: {analytics.paidOrders} · Pending: {analytics.pendingOrders}</p>
+          <p className="text-sm">Revenue: KSh {(analytics.revenueMinor / 100).toLocaleString()} · Average order: KSh {(analytics.averageOrderMinor / 100).toLocaleString()}</p>
+          {analytics.topItems?.length > 0 && (
+            <div className="mt-2">
+              <p className="text-sm font-medium">Top items</p>
+              {analytics.topItems.map((item: any) => (
+                <p key={item.name} className="text-xs">{item.name}: {item.quantity} sold · KSh {(item.revenueMinor / 100).toLocaleString()}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {settings && (
+        <div className="bg-white p-6 rounded-lg shadow">
+          <h2 className="text-xl font-semibold mb-3">Ordering settings</h2>
+          <div className="flex flex-wrap gap-4 items-center">
+            <label className="text-sm"><input type="checkbox" checked={settings.deliveryEnabled} onChange={e => setSettings({ ...settings, deliveryEnabled: e.target.checked })} /> Delivery</label>
+            <label className="text-sm"><input type="checkbox" checked={settings.collectionEnabled} onChange={e => setSettings({ ...settings, collectionEnabled: e.target.checked })} /> Collection</label>
+            <label className="text-sm">Delivery fee (minor) <input className="border p-1 rounded w-28" value={settings.deliveryFeeMinor} onChange={e => setSettings({ ...settings, deliveryFeeMinor: Number(e.target.value) })} /></label>
+            <label className="text-sm">Minimum order (minor) <input className="border p-1 rounded w-28" value={settings.minOrderMinor} onChange={e => setSettings({ ...settings, minOrderMinor: Number(e.target.value) })} /></label>
+            <button className="bg-blue-600 text-white px-3 py-2 rounded" onClick={saveSettings}>Save</button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white p-6 rounded-lg shadow">
+        <h2 className="text-xl font-semibold mb-3">Orders</h2>
+        {orders.length === 0 && <p className="text-gray-500 text-sm">No orders yet.</p>}
+        {orders.map((o) => (
+          <div key={o.id} className="border-b py-2 flex flex-wrap gap-2 items-center">
+            <span className="font-medium">{o.orderNumber}</span>
+            <span className="text-sm">{o.customerName} · {o.fulfilment}</span>
+            <span className="text-sm">KSh {(o.totalMinor / 100).toLocaleString()}</span>
+            <span className="text-xs px-2 py-1 rounded bg-gray-100">{o.status}</span>
+            <span className="text-xs px-2 py-1 rounded bg-gray-100">payment: {o.paymentStatus}</span>
+            {(nextStatus[o.status] || []).map((next) => (
+              <button key={next} className="text-xs border px-2 py-1 rounded" onClick={() => setOrderStatus(o.id, next)}>{next}</button>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {billing && (
+        <div className="bg-white p-6 rounded-lg shadow">
+          <h2 className="text-xl font-semibold mb-3">Billing</h2>
+          {billing.lifetimeExempt ? <p className="text-sm">Lifetime package: no monthly subscription. Staff-assisted maintenance is KSh 500 per approved request.</p> : (
+            <>
+              <p className="text-sm mb-2">Subscription: {billing.subscription?.status || 'none'} · KSh {((billing.subscription?.amountMinor || 0) / 100).toLocaleString()}/month · next {billing.subscription?.nextBillingDate || '—'}</p>
+              {(billing.invoices || []).map((inv: any) => (
+                <div key={inv.id} className="flex flex-wrap gap-2 items-center border-b py-2">
+                  <span className="text-sm">Due {inv.dueDate} · KSh {(inv.amountMinor / 100).toLocaleString()}</span>
+                  <span className="text-xs">{inv.status}</span>
+                  {inv.status !== 'paid' && <button className="bg-green-600 text-white px-3 py-1 rounded text-sm" onClick={() => payInvoice(inv.id)}>Pay Now</button>}
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="bg-white p-6 rounded-lg shadow">
+        <h2 className="text-xl font-semibold mb-3">Maintenance</h2>
+        <div className="grid gap-2 max-w-md mb-4">
+          <input className="border p-2 rounded" placeholder="Subject" value={maint.subject} onChange={e => setMaint({ ...maint, subject: e.target.value })} />
+          <textarea className="border p-2 rounded" placeholder="What do you need help with?" value={maint.message} onChange={e => setMaint({ ...maint, message: e.target.value })} />
+          <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={sendMaint}>Send request</button>
+        </div>
+        {requests.map((r) => (
+          <div key={r.id} className="border-b py-2 flex flex-wrap gap-2 items-center text-sm">
+            <span className="font-medium">{r.subject}</span>
+            <span className="text-xs">{r.status}</span>
+            <span className="text-xs">charge KSh {(r.chargeMinor / 100).toLocaleString()} · approval {r.approvalStatus} · payment {r.paymentStatus}</span>
+            {r.approvalStatus === 'pending' && <button className="text-xs border px-2 py-1 rounded" onClick={() => approveMaint(r.id)}>Approve charge</button>}
+            {r.approvalStatus === 'approved' && r.paymentStatus === 'pending' && <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => payMaint(r.id)}>Pay KSh 500</button>}
+          </div>
+        ))}
       </div>
     </div>
   )

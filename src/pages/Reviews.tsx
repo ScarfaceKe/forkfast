@@ -7,7 +7,7 @@ import { ReviewCard } from '../components/Cards'
 import { Chip, EmptyState, StarInput, Stars } from '../components/Display'
 import { Field, FormMessage, Input, Select, Textarea } from '../components/Form'
 import { PageHeader } from '../components/Layout'
-import { MENU, REVIEWS, type Review } from '../data'
+import { MENU, type Review } from '../data'
 import { postJson, useDocumentTitle } from '../lib/hooks'
 import { useStore } from '../lib/store'
 import { validateReview, type FieldErrors } from '../shared/validation'
@@ -32,8 +32,8 @@ export function ReviewsPage() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [state, setState] = useState<{ loading?: boolean; error?: string; done?: boolean }>({})
 
-  const all = useMemo(() => [...mine, ...REVIEWS], [mine])
-  const average = all.reduce((n, r) => n + r.rating, 0) / all.length
+  const all = useMemo(() => [...mine], [mine])
+  const average = all.length ? all.reduce((n, r) => n + r.rating, 0) / all.length : 0
   const counts = [5, 4, 3, 2, 1].map((s) => ({ s, n: all.filter((r) => r.rating === s).length }))
   const shown = filter ? all.filter((r) => r.rating === filter) : all
 

@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 
 import { BUTTON_VARIANTS, Button, ICON_TONES, IconButton, type ButtonVariant } from '../components/Button'
-import { CategoryTile, DealCard, DishCard, PromoBurger, PromoFresh, PromoPizza, ReviewCard, SaveButton } from '../components/Cards'
+import { CategoryTile, DealCard, DishCard, PromoBurger, PromoFresh, PromoPizza, SaveButton } from '../components/Cards'
 import {
   AvatarStack,
   BADGE_TONES,
@@ -23,7 +23,7 @@ import {
 import { CheckRow, ChoiceGroup, Field, FormMessage, Input, Segmented, Select, Textarea } from '../components/Form'
 import { FreeDeliveryMeter, NewsletterForm, PageHeader } from '../components/Layout'
 import { Drawer, Modal, ToastPreview, useToast } from '../components/Overlay'
-import { CATEGORIES, FLASH_DEALS, MENU, PROMO_CODES, REVIEWS } from '../data'
+import { CATEGORIES, FLASH_DEALS, MENU, PROMO_CODES } from '../data'
 import { cx, useDocumentTitle } from '../lib/hooks'
 import type { Order } from '../lib/store'
 import { CouponCard } from './Offers'
@@ -448,7 +448,7 @@ export function Styleguide() {
               <Input defaultValue="941" />
             </Field>
             <Field label="Disabled">
-              <Input disabled defaultValue="San Francisco" />
+              <Input disabled defaultValue="Nairobi" />
             </Field>
             <Field label="With hint" hint="Only for the rider." optional>
               <Input type="tel" />
@@ -492,8 +492,8 @@ export function Styleguide() {
               ]}
             />
             <div className="-mx-3">
-              <CheckRow checked={check} onChange={setCheck} label="Extra cheese" aside="+$1.00" />
-              <CheckRow checked={false} onChange={() => {}} label="Smoked bacon (disabled)" aside="+$1.75" disabled />
+              <CheckRow checked={check} onChange={setCheck} label="Extra cheese" aside="+KSh 1.00" />
+              <CheckRow checked={false} onChange={() => {}} label="Smoked bacon (disabled)" aside="+KSh 1.75" disabled />
             </div>
             <div className="flex flex-col gap-3">
               <FormMessage tone="error">We could not reach the kitchen. Check your connection and try again.</FormMessage>
@@ -536,7 +536,7 @@ export function Styleguide() {
             </div>
             <div>
               <p className="mb-2 text-[12px] font-medium text-muted">Review</p>
-              <ReviewCard review={REVIEWS[0]} />
+              <p className="text-[14px] text-muted">No seeded reviews. Real reviews appear here after people write them.</p>
             </div>
             <div>
               <p className="mb-2 text-[12px] font-medium text-muted">Coupon</p>
@@ -600,7 +600,7 @@ export function Styleguide() {
                   Not now
                 </Button>
                 <Button variant="sun" onClick={() => setModal(false)}>
-                  Add $3 tip
+                  Add KSh 3 tip
                 </Button>
               </div>
             }

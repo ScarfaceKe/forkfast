@@ -53,7 +53,7 @@ export async function getPricing(db: D1Database): Promise<PricingRow> {
     }
   }
   const now = nowIso()
-  await run(db, `INSERT OR IGNORE INTO website_pricing (id, currency, standard_price_minor, lifetime_price_minor, setup_fee_minor, maintenance_monthly_minor, deposit_minor, active, payment_methods, version, updated_at) VALUES ('default', 'KES', 500000, 3000000, 500000, 500000, 0, 1, '["mpesa"]', 1, ?)`, now)
+  await run(db,       `INSERT OR IGNORE INTO website_pricing (id, currency, standard_price_minor, lifetime_price_minor, setup_fee_minor, maintenance_monthly_minor, deposit_minor, active, payment_methods, version, updated_at) VALUES ('default', 'KES', 500000, 3000000, 300000, 0, 0, 1, '["mpesa"]', 1, ?)`, now)
   const created = await first<any>(db, 'SELECT * FROM website_pricing WHERE id = ?', 'default')
   return {
     id: created.id,

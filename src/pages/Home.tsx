@@ -3,9 +3,9 @@ import { motion } from 'motion/react'
 import { Link } from 'react-router'
 
 import { ButtonLink } from '../components/Button'
-import { CategoryTile, DealCard, DishCard, PromoBurger, PromoFresh, PromoPizza, ReviewCard } from '../components/Cards'
+import { CategoryTile, DealCard, DishCard, PromoBurger, PromoFresh, PromoPizza } from '../components/Cards'
 import { AvatarStack, Photo, Reveal, SectionHeading, Stars } from '../components/Display'
-import { CATEGORIES, CATEGORY_BAND, FLASH_DEALS, HERO, MENU, REVIEWS, STATS, STEPS, TOP_PICKS } from '../data'
+import { CATEGORIES, CATEGORY_BAND, FLASH_DEALS, HERO, MENU, STATS, STEPS, TOP_PICKS } from '../data'
 import { cx, useDocumentTitle } from '../lib/hooks'
 
 const ease = [0.22, 1, 0.36, 1] as const
@@ -94,10 +94,6 @@ function Hero() {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="flex flex-col gap-2">
             <AvatarStack count={4} />
             <p className="mt-1 text-[15px]">{HERO.customers}</p>
-            <span className="flex items-center gap-2">
-              <Stars value={5} showValue={false} size={16} />
-              <span className="text-[15px] font-medium">{HERO.rating}</span>
-            </span>
           </motion.div>
         </div>
 
@@ -274,12 +270,11 @@ function ReviewsStrip() {
           </ButtonLink>
         }
       />
-      <div className="mt-10 grid gap-6 md:grid-cols-3">
-        {REVIEWS.slice(0, 3).map((r, i) => (
-          <Reveal key={r.name} delay={i * 0.06}>
-            <ReviewCard review={r} />
-          </Reveal>
-        ))}
+      <div className="mt-10 rounded-[var(--radius-lg)] bg-card p-8 text-center">
+        <p className="text-[16px] text-muted">No reviews yet. Be the first to share your experience.</p>
+        <ButtonLink to="/reviews" variant="outline" size="sm" className="mt-4">
+          Write a review
+        </ButtonLink>
       </div>
     </section>
   )

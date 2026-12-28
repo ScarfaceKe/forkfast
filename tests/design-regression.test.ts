@@ -88,9 +88,9 @@ describe('protected hero', () => {
 })
 
 describe('protected demo content', () => {
-  it('keeps the fictional San Francisco, USD storefront', () => {
-    expect(data).toContain("address: '218 Valencia Street, San Francisco, CA 94103'")
-    expect(data).toContain("currency: 'USD'")
+  it('keeps the fictional Nairobi KES storefront', () => {
+    expect(data).toContain("address: 'Nairobi, Kenya'")
+    expect(data).toContain("currency: 'KES'")
     expect(data).toContain("name: 'Forkfast'")
   })
 })

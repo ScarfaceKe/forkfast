@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { requireWrite, type AdminEnv } from '../auth/guard'
+import { recordAudit } from '../audit/log'
 import { requireDb } from '../db/client'
 import { jsonOk } from '../http/responses'
 import { ApiError, handleApiError } from '../http/errors'
 import * as repo from '../commercial/repository'
+import * as renewals from '../commercial/renewals'
+import * as maintenance from '../commercial/maintenance'
 import type { Env } from '../env'
 
 export function createAdminCommercialRoutes() {
@@ -106,6 +109,44 @@ export function createAdminCommercialRoutes() {
     const db = requireDb(c.env)
     const subs = await repo.listMaintenanceSubscriptions(db)
     return jsonOk({ subscriptions: subs })
+  })
+
+  // Maintenance requests with charge, approval and payment state.
+  routes.get('/maintenance-requests', async (c) => {
+    const db = requireDb(c.env)
+    const res = await db.prepare('SELECT * FROM assistance_requests ORDER BY created_at DESC LIMIT 200').all<any>()
+    return jsonOk({ requests: res.results ?? [] })
+  })
+
+  routes.post('/maintenance-requests/:id/start', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const request = await maintenance.startMaintenanceWork(db, c.req.param('id'))
+    await recordAudit(db, {
+      action: 'maintenance.work_started',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'assistance_request',
+      entityId: request.id,
+      metadata: { chargeMinor: request.chargeMinor },
+      request: c.req.raw,
+    })
+    return jsonOk({ request })
+  })
+
+  // All monthly website subscriptions and their invoices.
+  routes.get('/website-subscriptions', async (c) => {
+    const db = requireDb(c.env)
+    const subs = await db.prepare('SELECT * FROM website_subscriptions ORDER BY created_at DESC LIMIT 200').all<any>()
+    const invoices = await db.prepare('SELECT * FROM subscription_invoices ORDER BY due_date DESC LIMIT 200').all<any>()
+    return jsonOk({ subscriptions: subs.results ?? [], invoices: invoices.results ?? [] })
+  })
+
+  // Runs the renewal pass only on explicit admin request; it creates invoices
+  // and reminders and never initiates a payment.
+  routes.post('/website-subscriptions/run-renewals', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const result = await renewals.runRenewalCycle(db)
+    return jsonOk(result)
   })
 
   // Commercial dashboard summary

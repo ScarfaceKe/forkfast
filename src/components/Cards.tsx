@@ -7,7 +7,7 @@ import { cx, cycleRemaining, useNow } from '../lib/hooks'
 import { useStore } from '../lib/store'
 import { basePrice, dealFor, money, wasPrice } from '../shared/pricing'
 import { Button, IconButton } from './Button'
-import { Avatar, Badge, Countdown, DishMeta, OrderNowLink, Photo, QtyStepper, RatingPill, Stars } from './Display'
+import { Avatar, Badge, Countdown, DishMeta, OrderNowLink, Photo, QtyStepper, Stars } from './Display'
 import { useToast } from './Overlay'
 
 /** Adds a dish with its default options and confirms with a toast. */
@@ -80,7 +80,6 @@ export function DishCard({ dish, saveable, force }: { dish: Dish; saveable?: boo
           {saveable && <SaveButton slug={dish.slug} name={dish.name} className="-ml-2" />}
           {deal && <Badge tone="sun">{deal.off}% off</Badge>}
         </div>
-        <RatingPill value={dish.rating} />
       </div>
       <div className="flex aspect-[16/10] items-center justify-center">
         <Photo name={dish.photo} className="h-full w-auto max-w-[78%] transition-transform duration-[var(--duration-slow)] ease-[var(--ease-out)] group-hover:scale-[1.06] group-hover:-rotate-2" />
@@ -134,7 +133,6 @@ export function DealCard({ deal, index = 0, featured, secondsOverride }: { deal:
         </Link>
         <div className="mt-auto flex items-center justify-between gap-2">
           <Countdown seconds={seconds} />
-          <Stars value={dish.rating} size={12} />
         </div>
         <h3 className="mt-3 text-[20px] font-semibold">
           <Link to={`/menu/${dish.slug}`} className="hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
@@ -170,7 +168,6 @@ export function DealCard({ deal, index = 0, featured, secondsOverride }: { deal:
               {dish.name}
             </Link>
           </h3>
-          <Stars value={dish.rating} size={12} className="mt-1" />
           <div className="mt-1">
             <Price dish={dish} size="sm" />
           </div>

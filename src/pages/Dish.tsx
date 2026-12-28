@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { Button } from '../components/Button'
-import { DishCard, Price, ReviewCard, SaveButton } from '../components/Cards'
-import { Badge, DishMeta, Photo, QtyStepper, SectionHeading, Stars } from '../components/Display'
+import { DishCard, Price, SaveButton } from '../components/Cards'
+import { Badge, DishMeta, Photo, QtyStepper, SectionHeading } from '../components/Display'
 import { CheckRow, ChoiceGroup, Field, Textarea } from '../components/Form'
 import { useToast } from '../components/Overlay'
-import { DIET_LABELS, MENU, REVIEWS, bySlug, categoryById } from '../data'
+import { DIET_LABELS, MENU, bySlug, categoryById } from '../data'
 import { useDocumentTitle } from '../lib/hooks'
 import { useStore } from '../lib/store'
 import { dealFor, money, unitPrice } from '../shared/pricing'
@@ -36,7 +36,6 @@ export function DishPage() {
   const category = categoryById(dish.category)
   const deal = dealFor(dish.slug)
   const unit = unitPrice(dish, size, extras)
-  const reviews = REVIEWS.filter((r) => r.dish === dish.slug)
   const related = MENU.filter((d) => d.slug !== dish.slug && (d.category === dish.category || d.popular)).slice(0, 3)
   const notesError = notes.length > 140 ? 'Keep notes under 140 characters.' : undefined
 
@@ -99,10 +98,6 @@ export function DishPage() {
           </div>
           <h1 className="mt-4 text-[clamp(2.2rem,1.6rem+2vw,3.2rem)] leading-[1.05] font-bold">{dish.name}</h1>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="inline-flex items-center gap-2">
-              <Stars value={dish.rating} size={16} />
-              <span className="text-[14px] text-muted">({dish.reviews.toLocaleString()} ratings)</span>
-            </span>
             <DishMeta minutes={dish.minutes} calories={dish.calories} />
           </div>
           <div className="mt-5">
@@ -149,17 +144,6 @@ export function DishPage() {
           </div>
         </div>
       </section>
-
-      {reviews.length > 0 && (
-        <section className="container-page pb-16" aria-labelledby="dish-reviews">
-          <SectionHeading title={<span id="dish-reviews">What people say</span>} />
-          <div className="mt-8 grid gap-6 md:grid-cols-3">
-            {reviews.map((r) => (
-              <ReviewCard key={r.name} review={r} />
-            ))}
-          </div>
-        </section>
-      )}
 
       <section className="container-page pb-24" aria-labelledby="related">
         <SectionHeading title={<span id="related">You might also like</span>} />

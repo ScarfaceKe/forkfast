@@ -14,6 +14,9 @@ import { createPublicCustomerRoutes } from '../server/routes/customers'
 import { createPublicMegaPayRoutes } from '../server/routes/megapay'
 import { createPublicCommercialRoutes } from '../server/routes/commercial'
 import { createPublicRestaurantRoutes } from '../server/routes/restaurants'
+import { createPublicSiteOrderRoutes } from '../server/routes/orders'
+import { ensureMenuSeeded, getOrderSettings, menuForPublic } from '../server/orders/service'
+import { ensureRenewalCycleQueued } from '../server/commercial/renewals'
 import { emailWebhookRoutes, unsubscribeRoutes } from '../server/routes/email-public'
 import { internalRoutes } from '../server/routes/internal'
 import { default as whatsappBridgeRoutes } from '../server/routes/whatsapp-bridge'
@@ -172,6 +175,7 @@ app.route('/api/public/customers', createPublicCustomerRoutes())
 app.route('/api/public/megapay', createPublicMegaPayRoutes())
 app.route('/api/public/commercial', createPublicCommercialRoutes())
 app.route('/api/public/restaurants', createPublicRestaurantRoutes())
+app.route('/api/public/sites', createPublicSiteOrderRoutes())
 app.route('/api/public', createPublicPurchaseRoutes())
 app.route('/api/email/unsubscribe', unsubscribeRoutes)
 
@@ -202,13 +206,26 @@ app.get('/demo/:previewId', async (c) => {
   }))
 })
 
-function liveSiteHtml(site: LiveSite): string {
+async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
+  await ensureMenuSeeded(db, site.websiteId)
+  const [menu, settings] = await Promise.all([menuForPublic(db, site.websiteId), getOrderSettings(db, site.websiteId)])
   return renderSitePage({
     mode: 'live',
     businessName: site.businessName,
     category: site.category,
     content: site.content,
     themeKey: site.themeKey,
+    orderRef: site.subdomain || site.websiteId,
+    menu: menu.map((item) => ({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      priceMinor: item.priceMinor,
+      category: item.category,
+      variants: item.variants,
+      extras: item.extras,
+    })),
+    orderSettings: settings,
   })
 }
 
@@ -220,7 +237,7 @@ app.get('/site/:ref', async (c) => {
   if (!db) return c.text('Website unavailable.', 503)
   const site = await findLiveSiteByRef(db, c.req.param('ref'))
   if (!site) return c.text('Website not found or not live yet.', 404)
-  return c.html(liveSiteHtml(site))
+  return c.html(await liveSiteHtml(db, site))
 })
 
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
@@ -241,7 +258,7 @@ app.all('*', async (c) => {
     if (host && !isLocal && host !== appHost && !isAsset) {
       try {
         const site = await findLiveSiteForHost(c.env.DB, host)
-        if (site) return c.html(liveSiteHtml(site))
+        if (site) return c.html(await liveSiteHtml(c.env.DB, site))
       } catch {
         // A missing or not-yet-migrated database must not block static assets.
       }
@@ -321,6 +338,12 @@ export default {
         await ensureDailyBackupQueued(db)
       } catch {
         // A backup enqueue failure must not fail the scheduled handler.
+      }
+      // Queue one daily renewal invoice/reminder pass (never starts a payment).
+      try {
+        await ensureRenewalCycleQueued(db)
+      } catch {
+        // A renewal enqueue failure must not fail the scheduled handler.
       }
     } catch (error) {
       // Log error but don't crash the scheduled handler

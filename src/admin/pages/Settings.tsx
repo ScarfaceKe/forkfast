@@ -60,7 +60,7 @@ export function AdminSettings({ session }: { session: SessionResponse }) {
             ))}
           </dl>
           <p className="mt-4 text-[12px] leading-relaxed text-zinc-500">
-            The storefront demo keeps its own fictional San Francisco content and USD prices. Kenyan localisation applies to restaurant tenants
+            The storefront demo now uses KES pricing and Nairobi contact details. AI cost estimates remain in USD.
             only, in a later stage.
           </p>
         </Card>

@@ -1689,4 +1689,149 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  {
+    version: 18,
+    name: 'tenant_ordering_renewals_maintenance',
+    statements: [
+      // Prompt 17 pricing: KSh 3,000 setup + KSh 5,000 monthly = KSh 8,000
+      // initial. Monthly maintenance is included, so there is no separate
+      // recurring maintenance fee on the website price row.
+      `UPDATE website_pricing SET setup_fee_minor = 300000, maintenance_monthly_minor = 0, updated_at = datetime('now') WHERE id = 'default' AND updated_by IS NULL`,
+      `UPDATE pricing_config SET value = '300000', updated_at = datetime('now') WHERE key = 'setup_fee'`,
+      `UPDATE pricing_config SET value = '50000', updated_at = datetime('now') WHERE key = 'maintenance_monthly'`,
+
+      // --- Per-tenant menu items (variants and extras stored as JSON) ------
+      `CREATE TABLE IF NOT EXISTS restaurant_menu_items (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        category TEXT,
+        price_minor INTEGER NOT NULL DEFAULT 0,
+        image_url TEXT,
+        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),
+        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),
+        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_menu_items_website ON restaurant_menu_items (website_id, sort_order, created_at)`,
+
+      // --- Per-tenant ordering settings and delivery areas ------------------
+      `CREATE TABLE IF NOT EXISTS restaurant_settings (
+        website_id TEXT PRIMARY KEY REFERENCES customer_websites (id) ON DELETE CASCADE,
+        delivery_enabled INTEGER NOT NULL DEFAULT 1 CHECK (delivery_enabled IN (0, 1)),
+        collection_enabled INTEGER NOT NULL DEFAULT 1 CHECK (collection_enabled IN (0, 1)),
+        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
+        free_delivery_over_minor INTEGER,
+        min_order_minor INTEGER NOT NULL DEFAULT 0,
+        delivery_areas TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(delivery_areas)),
+        operating_hours TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(operating_hours)),
+        updated_at TEXT NOT NULL
+      )`,
+
+      // --- Food orders scoped to one tenant website -------------------------
+      `CREATE TABLE IF NOT EXISTS restaurant_orders (
+        id TEXT PRIMARY KEY,
+        order_number TEXT NOT NULL UNIQUE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        customer_name TEXT NOT NULL,
+        customer_phone TEXT NOT NULL,
+        customer_email TEXT,
+        fulfilment TEXT NOT NULL CHECK (fulfilment IN ('delivery', 'collection')),
+        delivery_address TEXT,
+        delivery_area TEXT,
+        notes TEXT,
+        subtotal_minor INTEGER NOT NULL,
+        delivery_fee_minor INTEGER NOT NULL DEFAULT 0,
+        total_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        status TEXT NOT NULL DEFAULT 'pending_payment' CHECK (status IN (
+          'pending_payment', 'paid_awaiting_confirmation', 'accepted', 'preparing',
+          'ready_for_collection', 'ready_for_dispatch', 'out_for_delivery',
+          'completed', 'rejected', 'cancelled', 'payment_failed'
+        )),
+        payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'failed')),
+        payment_reference TEXT,
+        transaction_request_id TEXT,
+        tracking_token TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_orders_website ON restaurant_orders (website_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS restaurant_orders_payment ON restaurant_orders (transaction_request_id)`,
+
+      `CREATE TABLE IF NOT EXISTS restaurant_order_items (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,
+        menu_item_id TEXT,
+        name TEXT NOT NULL,
+        unit_price_minor INTEGER NOT NULL,
+        quantity INTEGER NOT NULL,
+        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),
+        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),
+        line_total_minor INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_order_items_order ON restaurant_order_items (order_id)`,
+
+      // --- Order status history for customer tracking -----------------------
+      `CREATE TABLE IF NOT EXISTS restaurant_order_events (
+        id TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL REFERENCES restaurant_orders (id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        note TEXT,
+        created_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_order_events_order ON restaurant_order_events (order_id, created_at)`,
+
+      // --- Monthly renewal invoices (customer-initiated payment only) -------
+      `CREATE TABLE IF NOT EXISTS subscription_invoices (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL REFERENCES website_subscriptions (id) ON DELETE CASCADE,
+        customer_id TEXT NOT NULL,
+        website_id TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'KES',
+        due_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'paid', 'failed', 'cancelled')),
+        receipt TEXT,
+        checkout_request_id TEXT,
+        reminder_sent_at TEXT,
+        paid_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (subscription_id, due_date)
+      )`,
+      `CREATE INDEX IF NOT EXISTS subscription_invoices_website ON subscription_invoices (website_id, due_date DESC)`,
+
+      // --- Maintenance request charge and approval --------------------------
+      `ALTER TABLE assistance_requests ADD COLUMN charge_minor INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE assistance_requests ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'not_required'`,
+      `ALTER TABLE assistance_requests ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'not_required'`,
+      `ALTER TABLE assistance_requests ADD COLUMN paid_at TEXT`,
+    ],
+  },
+
+  {
+    version: 19,
+    name: 'customer_portal_categories_staff_analytics',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS customer_website_staff (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        email TEXT,
+        phone TEXT,
+        role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner', 'manager', 'staff', 'kitchen', 'delivery')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+        permissions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(permissions)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS customer_website_staff_website ON customer_website_staff (website_id, role, status)`,
+    ],
+  },
+
 ]

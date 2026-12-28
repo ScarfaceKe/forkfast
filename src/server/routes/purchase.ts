@@ -6,7 +6,7 @@ import { ApiError, handleApiError } from '../http/errors'
 import * as purchaseService from '../purchase/service'
 import * as repo from '../purchase/repository'
 import * as demoRepo from '../demo/repository'
-import { DEMO_THEMES } from '../../shared/demo'
+import { DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme } from '../../shared/demo'
 import type { Env } from '../env'
 
 export function createPurchaseRoutes() {
@@ -69,6 +69,9 @@ export function createPublicPurchaseRoutes() {
     const themeKey = typeof body?.themeKey === 'string' ? body.themeKey : ''
     if (!DEMO_THEMES.some((theme) => theme.key === themeKey)) {
       throw new ApiError(422, 'validation_failed', 'That colour theme does not exist.')
+    }
+    if (isLockedTheme(preview.category) && themeKey !== DEMO_STYLE_THEME) {
+      throw new ApiError(422, 'theme_locked', 'The burger template is locked to Deep Green + Golden Yellow.')
     }
     // Save the choice on the preview so it stays after a reload and reaches checkout.
     await demoRepo.updatePreview(db, previewId, { theme: themeKey })

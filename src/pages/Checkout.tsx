@@ -25,7 +25,7 @@ interface Details {
 }
 
 function loadDetails(): Details {
-  const empty = { name: '', email: '', phone: '', street: '', city: 'San Francisco', zip: '', instructions: '' }
+  const empty = { name: '', email: '', phone: '', street: '', city: 'Nairobi', zip: '', instructions: '' }
   try {
     return { ...empty, ...(JSON.parse(localStorage.getItem(DETAILS_KEY) ?? '{}') as Partial<Details>) }
   } catch {

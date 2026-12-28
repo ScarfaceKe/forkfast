@@ -171,6 +171,17 @@ export async function handleCallback(db: D1Database, body: any): Promise<void> {
   const resultCode = stk.ResultCode
   const purchase = checkoutRequestId ? await repo.getPurchaseByCheckout(db, String(checkoutRequestId)) : null
   if (!purchase) {
+    // A renewal invoice uses the same callback endpoint. Check it before
+    // treating the callback as unknown.
+    if (checkoutRequestId) {
+      const items = stk.CallbackMetadata?.Item ?? []
+      const receipt = items.find((i: any) => i.Name === 'MpesaReceiptNumber')?.Value ?? null
+      const amountRaw = items.find((i: any) => i.Name === 'Amount')?.Value
+      const amount = amountRaw == null ? null : Number(amountRaw)
+      const { handleSubscriptionCallback } = await import('../commercial/renewals')
+      const handled = await handleSubscriptionCallback(db, String(checkoutRequestId), Number(resultCode), amount, receipt ? String(receipt) : null)
+      if (handled) return
+    }
     await recordSecurityEvent(db, { kind: 'payment', severity: 'warning', summary: 'Payment callback referenced an unknown checkout', detail: { resultCode: stk.ResultCode ?? null } })
     return
   }

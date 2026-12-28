@@ -17,6 +17,30 @@ export interface SiteContent {
   products?: SiteProduct[]
 }
 
+export interface SiteMenuOption {
+  name: string
+  priceMinor: number
+}
+
+export interface SiteMenuItem {
+  id: string
+  name: string
+  description?: string | null
+  priceMinor: number
+  category?: string | null
+  variants: SiteMenuOption[]
+  extras: SiteMenuOption[]
+}
+
+export interface SiteOrderSettings {
+  deliveryEnabled: boolean
+  collectionEnabled: boolean
+  deliveryFeeMinor: number
+  freeDeliveryOverMinor: number | null
+  minOrderMinor: number
+  deliveryAreas: { name: string; feeMinor: number }[]
+}
+
 export interface SitePageOptions {
   mode: 'preview' | 'live'
   businessName: string
@@ -24,6 +48,9 @@ export interface SitePageOptions {
   content: SiteContent
   themeKey?: string | null
   previewId?: string
+  orderRef?: string
+  menu?: SiteMenuItem[]
+  orderSettings?: SiteOrderSettings
 }
 
 export function escapeHtml(value: string): string {
@@ -153,6 +180,8 @@ input:focus{outline:3px solid var(--leaf);outline-offset:1px}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}.dish:hover{transform:none}.dish:hover .dish-photo img{transform:none}}
 `
 
+const ORDER_CSS = `.order-controls{display:grid;gap:8px;margin-top:12px}.order-controls label{display:grid;gap:4px;font-size:13px}.order-controls select,.order-controls input[type=number]{height:40px;border:1.5px solid var(--line-strong);border-radius:12px;padding:0 10px;font:inherit;font-size:16px;background:#fff}.extra-row{display:inline-flex;align-items:center;gap:6px;margin-right:10px;font-size:13px}.extra-row input{width:auto;height:auto}.order-cart{margin-top:22px;background:var(--card);border-radius:20px;padding:18px}.order-cart h3{margin:0 0 10px;font-size:20px}.order-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}.order-form{display:grid;gap:10px;margin-top:16px}.order-form label{display:grid;gap:4px;font-size:14px;font-weight:500}.order-form select{height:46px;border:1.5px solid var(--line-strong);border-radius:14px;padding:0 12px;font:inherit;background:#fff}.order-remove{border:0;background:transparent;color:var(--leaf);font:inherit;cursor:pointer;text-decoration:underline}`
+
 const LOGO_MARK = `<svg viewBox="0 0 40 40" class="mark" aria-hidden="true"><path d="M6 26c4 6 12 9 20 6" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M3 19c2 4 5 7 9 8.5" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".55"/><path d="M17 5v9a4 4 0 0 0 3 3.8V33a2 2 0 0 0 4 0V17.8A4 4 0 0 0 27 14V5M22 5v8M33 5c-2.2 0-3.6 4.4-3.6 10 0 2 1 3.6 2.6 4V33a2 2 0 0 0 4 0V5z" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 
 function phoneHref(phone: string): string {
@@ -207,6 +236,96 @@ export function renderSitePage(options: SitePageOptions): string {
 </div></section>`
     : ''
 
+  const orderRef = options.orderRef ?? ''
+  const orderingEnabled = !isPreview && Boolean(orderRef)
+  const orderSection = orderingEnabled
+    ? `<section class="section" id="order"><div class="container">
+<div class="section-head reveal"><h2>Order online</h2><p>Add items to your cart, choose delivery or collection, and pay with M-Pesa.</p></div>
+<div id="orderApp"><p>Loading menu...</p></div>
+</div></section>`
+    : ''
+  const menuData = JSON.stringify(options.menu ?? []).replace(/</g, '\\u003c')
+  const settingsData = JSON.stringify(options.orderSettings ?? { deliveryEnabled: true, collectionEnabled: true, deliveryFeeMinor: 0, freeDeliveryOverMinor: null, minOrderMinor: 0, deliveryAreas: [] }).replace(/</g, '\\u003c')
+  const orderScript = orderingEnabled
+    ? `
+(function(){
+var ref=${JSON.stringify(orderRef)};
+var menu=${menuData};
+var settings=${settingsData};
+var cart=[];
+var app=document.getElementById('orderApp');
+if(!app)return;
+function money(m){return 'KSh '+Number(m/100).toLocaleString('en-KE',{maximumFractionDigits:2});}
+function el(tag,attrs,text){var e=document.createElement(tag);if(attrs)Object.keys(attrs).forEach(function(k){if(k==='class')e.className=attrs[k];else e.setAttribute(k,attrs[k]);});if(text!=null)e.textContent=text;return e;}
+if(!menu.length){app.textContent='Online ordering menu coming soon.';return;}
+var grid=el('div',{'class':'menu-grid'});
+menu.forEach(function(item){
+var card=el('div',{'class':'dish'});var body=el('div',{'class':'dish-body'});
+body.appendChild(el('h3',null,item.name));
+if(item.description)body.appendChild(el('p',null,item.description));
+body.appendChild(el('span',{'class':'price'},money(item.priceMinor)));
+var controls=el('div',{'class':'order-controls'});
+var variantSelect=null;
+if(item.variants&&item.variants.length){var vl=el('label',null,'Option');variantSelect=el('select');variantSelect.appendChild(el('option',{value:''},'Standard'));item.variants.forEach(function(v){variantSelect.appendChild(el('option',{value:v.name},v.name+' (+'+money(v.priceMinor)+')'));});vl.appendChild(variantSelect);controls.appendChild(vl);}
+var extraBoxes=[];
+if(item.extras&&item.extras.length){var xl=el('label',null,'Extras');item.extras.forEach(function(x){var row=el('span',{'class':'extra-row'});var cb=el('input',{type:'checkbox'});cb.value=x.name;row.appendChild(cb);row.appendChild(document.createTextNode(' '+x.name+' (+'+money(x.priceMinor)+')'));xl.appendChild(row);extraBoxes.push(cb);});controls.appendChild(xl);}
+var ql=el('label',null,'Quantity');var qty=el('input',{type:'number',min:'1',max:'50',value:'1'});ql.appendChild(qty);controls.appendChild(ql);
+var addBtn=el('button',{'class':'btn-sun',type:'button'},'Add to cart');addBtn.style.minHeight='44px';addBtn.style.padding='0 18px';addBtn.style.fontSize='14px';addBtn.style.marginTop='8px';
+addBtn.addEventListener('click',function(){var variants=[];if(variantSelect&&variantSelect.value)variants.push(variantSelect.value);var extras=[];extraBoxes.forEach(function(cb){if(cb.checked)extras.push(cb.value);});var q=Math.max(1,Math.min(50,parseInt(qty.value,10)||1));cart.push({menuItemId:item.id,name:item.name,quantity:q,variants:variants,extras:extras});renderCart();});
+controls.appendChild(addBtn);body.appendChild(controls);card.appendChild(body);grid.appendChild(card);
+});
+app.appendChild(grid);
+var cartBox=el('div',{'class':'order-cart'});app.appendChild(cartBox);
+var formBox=el('div',{'class':'order-cart'});app.appendChild(formBox);
+function priceOf(entry){var item=menu.filter(function(m){return m.id===entry.menuItemId;})[0];if(!item)return 0;var p=item.priceMinor;item.variants.forEach(function(v){if(entry.variants.indexOf(v.name)>=0)p+=v.priceMinor;});item.extras.forEach(function(x){if(entry.extras.indexOf(x.name)>=0)p+=x.priceMinor;});return p*entry.quantity;}
+function renderCart(){
+cartBox.innerHTML='';cartBox.appendChild(el('h3',null,'Your cart'));
+if(!cart.length){cartBox.appendChild(el('p',null,'Your cart is empty. Add something from the menu.'));formBox.innerHTML='';return;}
+var subtotal=0;
+cart.forEach(function(entry,index){var line=priceOf(entry);subtotal+=line;var row=el('div',{'class':'order-row'});var label=entry.name+' x '+entry.quantity+(entry.variants.length?' ('+entry.variants.join(', ')+')':'')+(entry.extras.length?' + '+entry.extras.join(', '):'');row.appendChild(el('span',null,label));var right=el('span',null,money(line));var rm=el('button',{'class':'order-remove',type:'button'},'Remove');rm.addEventListener('click',function(){cart.splice(index,1);renderCart();});right.appendChild(document.createTextNode(' '));right.appendChild(rm);row.appendChild(right);cartBox.appendChild(row);});
+cartBox.appendChild(el('div',{'class':'order-row'},'Subtotal '+money(subtotal)));
+renderForm();
+}
+function renderForm(){
+formBox.innerHTML='';formBox.appendChild(el('h3',null,'Checkout'));
+var form=el('div',{'class':'order-form'});
+function field(labelText,node){var l=el('label',null,labelText);l.appendChild(node);return l;}
+var name=el('input',{type:'text',autocomplete:'name',required:'required'});
+var phone=el('input',{type:'tel',placeholder:'2547...',required:'required'});
+var fulfilment=el('select');
+if(settings.deliveryEnabled!==false)fulfilment.appendChild(el('option',{value:'delivery'},'Delivery'));
+if(settings.collectionEnabled!==false)fulfilment.appendChild(el('option',{value:'collection'},'Collection'));
+var area=null;
+if(settings.deliveryAreas&&settings.deliveryAreas.length){area=el('select');var blank=el('option',{value:''},'Choose area');area.appendChild(blank);settings.deliveryAreas.forEach(function(a){var o=el('option',{value:a.name},a.name+' ('+money(a.feeMinor)+')');area.appendChild(o);});}
+var address=el('input',{type:'text',placeholder:'Delivery address'});
+var notes=el('input',{type:'text',placeholder:'Notes (optional)'});
+form.appendChild(field('Your name',name));form.appendChild(field('Phone (M-Pesa)',phone));form.appendChild(field('Delivery or collection',fulfilment));if(area)form.appendChild(field('Delivery area',area));
+var addressLabel=field('Delivery address',address);form.appendChild(addressLabel);form.appendChild(field('Notes',notes));
+var payBtn=el('button',{'class':'btn-sun',type:'button'},'Place order and pay');payBtn.style.marginTop='4px';
+var status=el('div',{'class':'status'});
+function syncFulfilment(){var d=fulfilment.value==='delivery';addressLabel.style.display=d?'grid':'none';if(area)area.parentElement.style.display=d?'grid':'none';}
+fulfilment.addEventListener('change',syncFulfilment);syncFulfilment();
+payBtn.addEventListener('click',function(){
+if(!cart.length){status.textContent='Your cart is empty.';return;}
+payBtn.disabled=true;status.textContent='Placing order...';
+var payload={customerName:name.value,customerPhone:phone.value,fulfilment:fulfilment.value,deliveryAddress:fulfilment.value==='delivery'?address.value:null,deliveryArea:fulfilment.value==='delivery'&&area?area.value:null,notes:notes.value,items:cart.map(function(c){return {menuItemId:c.menuItemId,quantity:c.quantity,variants:c.variants,extras:c.extras};})};
+fetch('/api/public/sites/'+ref+'/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});}).then(function(res){
+if(!res.ok){status.textContent=(res.d&&res.d.error&&res.d.error.message)||'Order failed.';payBtn.disabled=false;return;}
+var order=res.d.data.order;
+status.textContent='Order '+order.orderNumber+' placed. Total '+money(order.totalMinor)+'. Starting M-Pesa payment...';
+return fetch('/api/public/sites/'+ref+'/orders/'+order.id+'/pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:order.trackingToken})}).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});}).then(function(pay){
+if(pay.ok&&pay.d.data.success){status.textContent=status.textContent+' '+pay.d.data.message+' Check your phone and enter your M-Pesa PIN.';cart=[];renderCart();}
+else{status.textContent=status.textContent+' '+((pay.d&&pay.d.error&&pay.d.error.message)||(pay.d&&pay.d.data&&pay.d.data.message)||'Payment could not start.');}
+payBtn.disabled=false;
+});
+}).catch(function(){status.textContent='Network error. Please try again.';payBtn.disabled=false;});
+});
+form.appendChild(payBtn);form.appendChild(status);formBox.appendChild(form);
+}
+renderCart();
+})();`
+    : ''
+
   const purchaseSection = isPreview
     ? `<section class="purchase-band" id="purchase"><div class="container purchase-grid">
 <div class="purchase-copy reveal"><p class="eyebrow">Get this website</p><h2>Ready to sell online like this?</h2><p id="price" class="price-line">Loading price...</p></div>
@@ -237,7 +356,7 @@ function applyTheme(key,persist){const t=themes[key];if(!t)return;themeKey=key;c
 try{const saved=localStorage.getItem('forkfast-theme-'+previewId);if(saved&&themes[saved])applyTheme(saved,false);}catch(e){}
 document.querySelectorAll('.theme-swatch').forEach(function(b){b.addEventListener('click',function(){applyTheme(b.dataset.theme,true);});});
 ${commonScript}
-fetch('/api/public/pricing').then(r=>r.json()).then(d=>{const p=d.data.pricing;const total=(p.standardPriceMinor+p.setupFeeMinor)/100;document.getElementById('price').textContent='Total payable: KSh '+total.toFixed(2)+' (includes setup fee). Monthly maintenance: KSh '+(p.maintenanceMonthlyMinor/100).toFixed(2)+'/month.';}).catch(()=>{document.getElementById('price').textContent='Pricing not available.';});
+fetch('/api/public/pricing').then(r=>r.json()).then(d=>{const p=d.data.pricing;const total=(p.standardPriceMinor+p.setupFeeMinor)/100;document.getElementById('price').textContent='Total payable: KSh '+total.toFixed(2)+' (monthly subscription plus setup fee). '+(p.maintenanceMonthlyMinor>0?'Monthly maintenance: KSh '+(p.maintenanceMonthlyMinor/100).toFixed(2)+'/month.':'Monthly maintenance and basic support are included.');}).catch(()=>{document.getElementById('price').textContent='Pricing not available.';});
 fetch('/api/public/demo/'+previewId+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventType:'opened'})}).catch(()=>{});
 document.getElementById('buyBtn').addEventListener('click',async()=>{const status=document.getElementById('status');status.textContent='Starting checkout...';const body={customerName:document.getElementById('custName').value,businessName:document.getElementById('bizName').value,customerPhone:document.getElementById('custPhone').value,customerEmail:document.getElementById('custEmail').value,themeKey:themeKey};try{const r=await fetch('/api/public/demo/'+previewId+'/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok){status.textContent=d.error?.message||'Checkout failed.';return;}status.textContent='Checkout started. Check your phone for the M-Pesa prompt. Reference: '+d.data.checkoutRequestId;}catch(e){status.textContent='Network error.';}});`
     : commonScript
@@ -250,7 +369,7 @@ document.getElementById('buyBtn').addEventListener('click',async()=>{const statu
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--forest:${palette.forest};--forest-2:${palette.forest2};--leaf:${palette.leaf};--leaf-2:${palette.leaf2};--sun:${palette.sun};--sun-2:${palette.sun2};--lime:${palette.lime};--lime-soft:${palette.limeSoft};--card:#f4f4f1;--card-2:#ebebe6;--line:#e4e5df;--line-strong:#cfd1c8;--ink:#121813;--muted:#535b55;--on-forest-muted:rgba(255,255,255,.78)}
-${SITE_CSS}</style></head><body${isPreview ? '' : ' data-live-site="true"'}>
+${SITE_CSS}${ORDER_CSS}</style></head><body${isPreview ? '' : ' data-live-site="true"'}>
 <header class="topbar"><div class="container topbar-inner"><span class="brand">${LOGO_MARK}<span>${safeName}</span></span>${headerAction}</div></header>
 ${previewSections}
 <section class="hero"><div class="container hero-grid">
@@ -261,6 +380,7 @@ ${previewSections}
 <div class="section-head reveal"><h2>Our menu</h2><p>Browse our dishes. Prices are shown where available.</p></div>
 <ul class="menu-grid">${productsHtml}</ul>
 </div></section>
+${orderSection}
 <section class="section" id="about"><div class="container">
 <div class="about-card reveal"><div class="about-copy"><h2>About ${safeName}</h2><p>${escapeHtml(content.about ?? '')}</p></div>
 <dl class="facts"><div><dt>Location</dt><dd>${escapeHtml(content.location ?? '—')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(content.contactPhone ?? '—')}</dd></div><div><dt>Delivery note</dt><dd>${escapeHtml(content.deliveryNote ?? '—')}</dd></div></dl></div>
@@ -269,6 +389,6 @@ ${themeSection}
 ${purchaseSection}
 <footer class="footer"><div class="container footer-inner"><span class="brand">${LOGO_MARK}<span>${escapeHtml(footerBrand)}</span></span><p>${footerText}</p></div></footer>
 <script>
-${previewScript}
+${isPreview ? previewScript : commonScript + orderScript}
 </script></body></html>`
 }

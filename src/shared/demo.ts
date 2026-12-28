@@ -14,7 +14,7 @@ export type DemoThemeKey = (typeof DEMO_THEMES)[number]['key']
 export const DEMO_STYLE_THEME: DemoThemeKey = 'deep-green-gold'
 
 export const DEMO_CATEGORIES = [
-  { key: 'burger', label: 'Burger restaurant', recommendedTheme: 'deep-green-gold', lockedTheme: false },
+  { key: 'burger', label: 'Burger restaurant', recommendedTheme: 'deep-green-gold', lockedTheme: true },
   { key: 'pizza', label: 'Pizza restaurant', recommendedTheme: 'deep-green-gold', lockedTheme: false },
   { key: 'chicken', label: 'Chicken / fast food', recommendedTheme: 'deep-green-gold', lockedTheme: false },
   { key: 'shawarma', label: 'Shawarma', recommendedTheme: 'deep-green-gold', lockedTheme: false },

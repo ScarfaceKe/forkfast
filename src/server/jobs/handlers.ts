@@ -132,6 +132,12 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     return { backupId: run.id, checksum: run.checksum, rows: run.row_count, verifiedAt: run.verified_at }
   },
 
+  /** Daily renewal invoices and reminders. This handler never starts a payment. */
+  'subscriptions.renewals': async ({ db }) => {
+    const { runRenewalCycle } = await import('../commercial/renewals')
+    return runRenewalCycle(db)
+  },
+
   /** Releases jobs whose worker died mid-run so they can be retried. */
   'system.reap_expired_leases': async ({ db }) => {
     const now = nowIso()

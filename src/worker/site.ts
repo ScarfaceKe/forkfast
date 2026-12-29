@@ -222,9 +222,10 @@ export function renderSitePage(options: SitePageOptions): string {
     `<button type="button" class="theme-swatch${item.key === theme.key ? ' active' : ''}" data-theme="${item.key}" aria-pressed="${item.key === theme.key}"><span class="swatch-dots" aria-hidden="true"><i style="background:${item.primary}"></i><i style="background:${item.accent}"></i></span>${escapeHtml(item.label)}</button>`,
   ).join('')
 
-  const headerAction = isPreview
+  const headerAction = (isPreview
     ? '<span class="preview-pill">Website preview</span>'
-    : '<a class="top-link" href="#menu">Menu</a>'
+    : '<a class="top-link" href="#menu">Menu</a>') +
+    '<button type="button" class="top-link" id="mrSoundToggle" aria-pressed="false" aria-label="Sound off. Tap to turn on.">Sound: Off</button>'
 
   const heroCall = !isPreview && phone
     ? `<a class="btn-sun btn-ghost" href="tel:${escapeHtml(phoneHref(phone))}">Call ${escapeHtml(phone)}</a>`
@@ -270,12 +271,12 @@ if(item.description)body.appendChild(el('p',null,item.description));
 body.appendChild(el('span',{'class':'price'},money(item.priceMinor)));
 var controls=el('div',{'class':'order-controls'});
 var variantSelect=null;
-if(item.variants&&item.variants.length){var vl=el('label',null,'Option');variantSelect=el('select');variantSelect.appendChild(el('option',{value:''},'Standard'));item.variants.forEach(function(v){variantSelect.appendChild(el('option',{value:v.name},v.name+' (+'+money(v.priceMinor)+')'));});vl.appendChild(variantSelect);controls.appendChild(vl);}
+if(item.variants&&item.variants.length){var vl=el('label',null,'Option');variantSelect=el('select');variantSelect.appendChild(el('option',{value:''},'Standard'));item.variants.forEach(function(v){variantSelect.appendChild(el('option',{value:v.name},v.name+' (+'+money(v.priceMinor)+')'));});vl.appendChild(variantSelect);variantSelect.addEventListener('change',function(){window.mrPlay&&window.mrPlay('selection');});controls.appendChild(vl);}
 var extraBoxes=[];
-if(item.extras&&item.extras.length){var xl=el('label',null,'Extras');item.extras.forEach(function(x){var row=el('span',{'class':'extra-row'});var cb=el('input',{type:'checkbox'});cb.value=x.name;row.appendChild(cb);row.appendChild(document.createTextNode(' '+x.name+' (+'+money(x.priceMinor)+')'));xl.appendChild(row);extraBoxes.push(cb);});controls.appendChild(xl);}
+if(item.extras&&item.extras.length){var xl=el('label',null,'Extras');item.extras.forEach(function(x){var row=el('span',{'class':'extra-row'});var cb=el('input',{type:'checkbox'});cb.value=x.name;cb.addEventListener('change',function(){window.mrPlay&&window.mrPlay('selection');});row.appendChild(cb);row.appendChild(document.createTextNode(' '+x.name+' (+'+money(x.priceMinor)+')'));xl.appendChild(row);extraBoxes.push(cb);});controls.appendChild(xl);}
 var ql=el('label',null,'Quantity');var qty=el('input',{type:'number',min:'1',max:'50',value:'1'});ql.appendChild(qty);controls.appendChild(ql);
 var addBtn=el('button',{'class':'btn-sun',type:'button'},'Add to cart');addBtn.style.minHeight='44px';addBtn.style.padding='0 18px';addBtn.style.fontSize='14px';addBtn.style.marginTop='8px';
-addBtn.addEventListener('click',function(){var variants=[];if(variantSelect&&variantSelect.value)variants.push(variantSelect.value);var extras=[];extraBoxes.forEach(function(cb){if(cb.checked)extras.push(cb.value);});var q=Math.max(1,Math.min(50,parseInt(qty.value,10)||1));cart.push({menuItemId:item.id,name:item.name,quantity:q,variants:variants,extras:extras});renderCart();});
+addBtn.addEventListener('click',function(){var variants=[];if(variantSelect&&variantSelect.value)variants.push(variantSelect.value);var extras=[];extraBoxes.forEach(function(cb){if(cb.checked)extras.push(cb.value);});var q=Math.max(1,Math.min(50,parseInt(qty.value,10)||1));cart.push({menuItemId:item.id,name:item.name,quantity:q,variants:variants,extras:extras});renderCart();window.mrPlay&&window.mrPlay(extras.length||variants.length?'customisationComplete':'addToCart');});
 controls.appendChild(addBtn);body.appendChild(controls);card.appendChild(body);grid.appendChild(card);
 });
 app.appendChild(grid);
@@ -286,7 +287,7 @@ function renderCart(){
 cartBox.innerHTML='';cartBox.appendChild(el('h3',null,'Your cart'));
 if(!cart.length){cartBox.appendChild(el('p',null,'Your cart is empty. Add something from the menu.'));formBox.innerHTML='';return;}
 var subtotal=0;
-cart.forEach(function(entry,index){var line=priceOf(entry);subtotal+=line;var row=el('div',{'class':'order-row'});var label=entry.name+' x '+entry.quantity+(entry.variants.length?' ('+entry.variants.join(', ')+')':'')+(entry.extras.length?' + '+entry.extras.join(', '):'');row.appendChild(el('span',null,label));var right=el('span',null,money(line));var rm=el('button',{'class':'order-remove',type:'button'},'Remove');rm.addEventListener('click',function(){cart.splice(index,1);renderCart();});right.appendChild(document.createTextNode(' '));right.appendChild(rm);row.appendChild(right);cartBox.appendChild(row);});
+cart.forEach(function(entry,index){var line=priceOf(entry);subtotal+=line;var row=el('div',{'class':'order-row'});var label=entry.name+' x '+entry.quantity+(entry.variants.length?' ('+entry.variants.join(', ')+')':'')+(entry.extras.length?' + '+entry.extras.join(', '):'');row.appendChild(el('span',null,label));var right=el('span',null,money(line));var rm=el('button',{'class':'order-remove',type:'button'},'Remove');rm.addEventListener('click',function(){cart.splice(index,1);renderCart();window.mrPlay&&window.mrPlay('removeFromCart');});right.appendChild(document.createTextNode(' '));right.appendChild(rm);row.appendChild(right);cartBox.appendChild(row);});
 cartBox.appendChild(el('div',{'class':'order-row'},'Subtotal '+money(subtotal)));
 renderForm();
 }
@@ -310,16 +311,16 @@ var status=el('div',{'class':'status'});
 function syncFulfilment(){var d=fulfilment.value==='delivery';addressLabel.style.display=d?'grid':'none';if(area)area.parentElement.style.display=d?'grid':'none';}
 fulfilment.addEventListener('change',syncFulfilment);syncFulfilment();
 payBtn.addEventListener('click',function(){
-if(!cart.length){status.textContent='Your cart is empty.';return;}
+if(!cart.length){status.textContent='Your cart is empty.';window.mrPlay&&window.mrPlay('warning');return;}
 payBtn.disabled=true;status.textContent='Placing order...';
 var payload={customerName:name.value,customerPhone:phone.value,fulfilment:fulfilment.value,deliveryAddress:fulfilment.value==='delivery'?address.value:null,deliveryArea:fulfilment.value==='delivery'&&area?area.value:null,notes:notes.value,items:cart.map(function(c){return {menuItemId:c.menuItemId,quantity:c.quantity,variants:c.variants,extras:c.extras};})};
 fetch('/api/public/sites/'+ref+'/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});}).then(function(res){
-if(!res.ok){status.textContent=(res.d&&res.d.error&&res.d.error.message)||'Order failed.';payBtn.disabled=false;return;}
+if(!res.ok){status.textContent=(res.d&&res.d.error&&res.d.error.message)||'Order failed.';window.mrPlay&&window.mrPlay('error');payBtn.disabled=false;return;}
 var order=res.d.data.order;
-status.textContent='Order '+order.orderNumber+' placed. Total '+money(order.totalMinor)+'. Starting M-Pesa payment...';
+status.textContent='Order '+order.orderNumber+' placed. Total '+money(order.totalMinor)+'. Starting M-Pesa payment...';window.mrPlay&&window.mrPlay('orderPlaced');
 return fetch('/api/public/sites/'+ref+'/orders/'+order.id+'/pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:order.trackingToken})}).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});}).then(function(pay){
-if(pay.ok&&pay.d.data.success){status.textContent=status.textContent+' '+pay.d.data.message+' Check your phone and enter your M-Pesa PIN.';cart=[];renderCart();}
-else{status.textContent=status.textContent+' '+((pay.d&&pay.d.error&&pay.d.error.message)||(pay.d&&pay.d.data&&pay.d.data.message)||'Payment could not start.');}
+if(pay.ok&&pay.d.data.success){status.textContent=status.textContent+' '+pay.d.data.message+' Check your phone and enter your M-Pesa PIN.';cart=[];renderCart();window.mrPlay&&window.mrPlay('paymentInitiated');}
+else{status.textContent=status.textContent+' '+((pay.d&&pay.d.error&&pay.d.error.message)||(pay.d&&pay.d.data&&pay.d.data.message)||'Payment could not start.');window.mrPlay&&window.mrPlay('paymentFailed');}
 payBtn.disabled=false;
 });
 }).catch(function(){status.textContent='Network error. Please try again.';payBtn.disabled=false;});
@@ -342,7 +343,26 @@ renderCart();
     : `© ${new Date().getFullYear()} ${safeName}. All rights reserved.`
   const footerBrand = isPreview ? 'My Restaurant' : safeName
 
+  const SOUND_SCRIPT = `
+(function(){
+var KEY='my-restaurant-sound-v1';
+function readState(){try{var raw=localStorage.getItem(KEY);if(!raw)return {enabled:false,volume:0.6};var p=JSON.parse(raw);var en=p&&p.enabled&&p.enabled.customer===true;var vol=p&&typeof p.volume==='number'?Math.min(1,Math.max(0,p.volume)):0.6;return {enabled:en,volume:vol};}catch(e){return {enabled:false,volume:0.6};}}
+var state=readState();
+var ctx=null,master=null,active=0,last={};
+var recipes={addToCart:[[523,0,.09,.5],[784,.07,.14,.45]],removeFromCart:[[420,0,.1,.4],[280,.07,.14,.32]],qtyUp:[[660,0,.07,.3]],qtyDown:[[392,0,.07,.28]],selection:[[700,0,.07,.32,'triangle']],customisationComplete:[[523,0,.08,.36],[659,.07,.08,.36],[880,.14,.16,.38]],openCart:[[320,0,.14,.26,0,480]],clearCart:[[520,0,.09,.28],[380,.08,.09,.26],[260,.16,.14,.24]],success:[[660,0,.1,.4],[880,.09,.18,.42]],error:[[240,0,.12,.34,'triangle'],[180,.11,.16,.3,'triangle']],warning:[[440,0,.1,.32],[392,.11,.14,.3]],paymentInitiated:[[440,0,.09,.34],[554,.08,.12,.34]],paymentSuccess:[[523,0,.12,.4],[659,.09,.12,.38],[784,.18,.12,.38],[1046,.27,.3,.4]],paymentFailed:[[330,0,.14,.36,'triangle'],[247,.13,.22,.32,'triangle']],orderPlaced:[[523,0,.1,.38],[659,.08,.1,.38],[784,.16,.2,.4]],notification:[[880,0,.1,.34],[1174,.11,.16,.32]],websiteEnquiry:[[587,0,.1,.38],[784,.08,.1,.38],[988,.16,.2,.4]],navigation:[[420,0,.06,.24]],saveComplete:[[600,0,.08,.34],[800,.07,.14,.34]],purchaseSuccess:[[523,0,.12,.42],[659,.09,.12,.4],[784,.18,.12,.4],[1046,.27,.32,.42]]};
+function gainFor(){return Math.pow(state.volume,1.4)*0.5;}
+function ensure(){if(ctx)return ctx;try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return null;ctx=new C();master=ctx.createGain();master.gain.value=gainFor();master.connect(ctx.destination);return ctx;}catch(e){return null;}}
+function play(name,force){try{if(!force&&(!state.enabled||state.volume<=0))return false;var c=ensure();if(!c||!master)return false;if(c.state==='suspended')c.resume();var steps=recipes[name];if(!steps)return false;var now=c.currentTime,stamp=Date.now();if(!force&&stamp-(last[name]||0)<45)return false;if(active>8)return false;last[name]=stamp;active++;var left=steps.length;steps.forEach(function(s){var o=c.createOscillator(),g=c.createGain();o.type=s[4]||'sine';var start=now+s[1],end=start+s[2],peak=Math.max(0.0001,(s[3]||0.35)*0.6);o.frequency.setValueAtTime(s[0],start);if(s[5])o.frequency.exponentialRampToValueAtTime(Math.max(1,s[5]),end);g.gain.setValueAtTime(0.0001,start);g.gain.exponentialRampToValueAtTime(peak,start+Math.min(0.02,s[2]/3));g.gain.exponentialRampToValueAtTime(0.0001,end);o.connect(g);g.connect(master);o.start(start);o.stop(end+0.02);o.onended=function(){left--;if(left<=0)active=Math.max(0,active-1);try{o.disconnect();g.disconnect();}catch(e){}};});return true;}catch(e){return false;}}
+window.mrPlay=function(name){return play(name,false);};
+window.mrPreviewSound=function(name){return play(name,true);};
+function paint(){var btn=document.getElementById('mrSoundToggle');if(!btn)return;btn.textContent=state.enabled?'Sound: On':'Sound: Off';btn.setAttribute('aria-pressed',state.enabled?'true':'false');btn.setAttribute('aria-label',state.enabled?'Sound on. Tap to turn off.':'Sound off. Tap to turn on.');}
+function persist(){try{var raw=localStorage.getItem(KEY);var p=raw?JSON.parse(raw):{};var enabled=Object.assign({customer:false,restaurant:false,admin:false},p&&p.enabled?p.enabled:{});enabled.customer=state.enabled;localStorage.setItem(KEY,JSON.stringify({enabled:enabled,volume:state.volume}));}catch(e){}}
+var toggle=document.getElementById('mrSoundToggle');if(toggle){toggle.addEventListener('click',function(){state.enabled=!state.enabled;persist();paint();if(state.enabled)play('selection',true);});paint();}
+})();
+`
+
   const commonScript = `
+${SOUND_SCRIPT}
 const topbar=document.querySelector('.topbar');
 function onScroll(){if(topbar)topbar.classList.toggle('scrolled',window.scrollY>12);}
 onScroll();window.addEventListener('scroll',onScroll,{passive:true});
@@ -358,11 +378,11 @@ function parseHex(c){c=String(c||'').replace('#','');if(c.length===3)c=c.split('
 function mixHex(a,b,w){var x=parseHex(a),y=parseHex(b);return '#'+x.map(function(v,i){var n=Math.round(v*w+y[i]*(1-w));return n.toString(16).padStart(2,'0');}).join('');}
 function applyTheme(key,persist){const t=themes[key];if(!t)return;themeKey=key;const root=document.documentElement;root.style.setProperty('--forest',t.primary);root.style.setProperty('--forest-2',mixHex(t.primary,'#000000',0.72));root.style.setProperty('--leaf',mixHex(t.primary,'#ffffff',0.84));root.style.setProperty('--leaf-2',mixHex(t.primary,'#ffffff',0.72));root.style.setProperty('--sun',t.accent);root.style.setProperty('--sun-2',mixHex(t.accent,'#ffffff',0.78));root.style.setProperty('--lime',mixHex(t.accent,'#ffffff',0.45));root.style.setProperty('--lime-soft',mixHex(t.accent,'#ffffff',0.16));document.querySelectorAll('.theme-swatch').forEach(function(b){const on=b.dataset.theme===key;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});if(persist){try{localStorage.setItem('forkfast-theme-'+previewId,key);}catch(e){}fetch('/api/public/demo/'+previewId+'/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({themeKey:key})}).catch(function(){});}}
 try{const saved=localStorage.getItem('forkfast-theme-'+previewId);if(saved&&themes[saved])applyTheme(saved,false);}catch(e){}
-document.querySelectorAll('.theme-swatch').forEach(function(b){b.addEventListener('click',function(){applyTheme(b.dataset.theme,true);});});
+document.querySelectorAll('.theme-swatch').forEach(function(b){b.addEventListener('click',function(){applyTheme(b.dataset.theme,true);window.mrPlay&&window.mrPlay('selection');});});
 ${commonScript}
 fetch('/api/public/pricing').then(r=>r.json()).then(d=>{const p=d.data.pricing;const total=(p.standardPriceMinor+p.setupFeeMinor)/100;document.getElementById('price').textContent='Total payable: KSh '+total.toFixed(2)+' (monthly subscription plus setup fee). '+(p.maintenanceMonthlyMinor>0?'Monthly maintenance: KSh '+(p.maintenanceMonthlyMinor/100).toFixed(2)+'/month.':'Monthly maintenance and basic support are included.');}).catch(()=>{document.getElementById('price').textContent='Pricing not available.';});
 fetch('/api/public/demo/'+previewId+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventType:'opened'})}).catch(()=>{});
-document.getElementById('buyBtn').addEventListener('click',async()=>{const status=document.getElementById('status');status.textContent='Starting checkout...';const body={customerName:document.getElementById('custName').value,businessName:document.getElementById('bizName').value,customerPhone:document.getElementById('custPhone').value,customerEmail:document.getElementById('custEmail').value,themeKey:themeKey};try{const r=await fetch('/api/public/demo/'+previewId+'/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok){status.textContent=d.error?.message||'Checkout failed.';return;}status.textContent='Checkout started. Check your phone for the M-Pesa prompt. Reference: '+d.data.checkoutRequestId;}catch(e){status.textContent='Network error.';}});`
+document.getElementById('buyBtn').addEventListener('click',async()=>{const status=document.getElementById('status');status.textContent='Starting checkout...';window.mrPlay&&window.mrPlay('websiteEnquiry');const body={customerName:document.getElementById('custName').value,businessName:document.getElementById('bizName').value,customerPhone:document.getElementById('custPhone').value,customerEmail:document.getElementById('custEmail').value,themeKey:themeKey};try{const r=await fetch('/api/public/demo/'+previewId+'/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok){status.textContent=d.error?.message||'Checkout failed.';window.mrPlay&&window.mrPlay('warning');return;}status.textContent='Checkout started. Check your phone for the M-Pesa prompt. Reference: '+d.data.checkoutRequestId;window.mrPlay&&window.mrPlay('success');}catch(e){status.textContent='Network error.';window.mrPlay&&window.mrPlay('error');}});`
     : commonScript
 
   const tabTitle = isPreview

@@ -249,6 +249,35 @@ routes.post('/auth/logout', requireSameOrigin, async (c) => {
   return jsonOk({ signedOut: true }, { headers: { 'Set-Cookie': clearSessionCookie(c.req.raw) } })
 })
 
+// Recent real events for administrator notification sounds. Stable ids let the
+// browser de-duplicate, so the same event never plays twice.
+routes.get('/notifications', async (c) => {
+  const db = requireDb(c.env)
+  const [leads, purchases] = await Promise.all([
+    all<any>(db, "SELECT id, business_name, category, created_at FROM leads WHERE (created_by IS NULL OR created_by != 'system') ORDER BY created_at DESC LIMIT 15"),
+    all<any>(db, 'SELECT id, business_name, status, amount_minor, currency, created_at FROM website_purchases ORDER BY created_at DESC LIMIT 15'),
+  ])
+  const events = [
+    ...leads.map((row) => ({
+      id: `lead:${row.id}`,
+      type: 'enquiry' as const,
+      title: `New enquiry: ${row.business_name}`,
+      detail: row.category ?? '',
+      at: row.created_at as string,
+    })),
+    ...purchases.map((row) => ({
+      id: `purchase:${row.id}`,
+      type: row.status === 'paid' ? ('payment' as const) : ('purchase' as const),
+      title: row.status === 'paid' ? `Payment confirmed: ${row.business_name}` : `New purchase: ${row.business_name}`,
+      detail: row.status ?? '',
+      at: row.created_at as string,
+    })),
+  ]
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, 20)
+  return jsonOk({ events })
+})
+
 routes.get('/overview', async (c) => {
   const db = requireDb(c.env)
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()

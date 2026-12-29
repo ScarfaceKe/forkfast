@@ -81,6 +81,13 @@ interface ConversationDetail {
   replyCandidates: Record<string, { candidates: string[]; selectedIndex: number; selectedText: string; reasoning: string | null; autoSent: boolean }>
 }
 
+interface VariantStat {
+  variant: number
+  sent: number
+  replied: number
+  replyRate: number
+}
+
 interface Unmatched {
   id: string
   fromJid: string
@@ -106,6 +113,7 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const [pairingPhone, setPairingPhone] = useState('')
   const [pairingCode, setPairingCode] = useState<string | null>(null)
   const [serviceBusy, setServiceBusy] = useState(false)
+  const [variantStats, setVariantStats] = useState<VariantStat[]>([])
 
   const load = async () => {
     setError(null)
@@ -119,6 +127,8 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
     if (u.ok) setConversations(u.data.conversations)
     const un = await adminGet<{ unmatched: Unmatched[] }>('/api/admin/whatsapp/unmatched')
     if (un.ok) setUnmatched(un.data.unmatched)
+    const vs = await adminGet<{ variants: VariantStat[] }>('/api/admin/whatsapp/first-contact/variants')
+    if (vs.ok) setVariantStats(vs.data.variants)
   }
 
   useEffect(() => { load() }, [])
@@ -270,6 +280,21 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
             <input className="border px-2 py-1" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
             <button onClick={firstContact} className="px-3 py-1 border rounded">Send first contact</button>
           </div>
+        )}
+      </section>
+
+      <section className="rounded border p-4 space-y-2">
+        <h2 className="font-medium">First-contact reply rates by approach</h2>
+        {variantStats.length === 0 ? (
+          <p className="text-sm text-gray-500">No first-contact messages sent yet.</p>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {variantStats.map((v) => (
+              <li key={v.variant}>
+                Approach {v.variant + 1}: sent {v.sent}, replied {v.replied}, reply rate {(v.replyRate * 100).toFixed(0)}%
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

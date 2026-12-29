@@ -1574,7 +1574,7 @@ export async function prepareLeadSales(
       if (capacity.available) {
         const generated = await runAiTask(env, db, {
           task: 'sales_message',
-          system: 'You write short, honest WhatsApp sales introductions for Forkfast, which sells online-ordering websites to food businesses in Kenya. Use ONLY the supplied verified findings. Never invent prices, features, faults or claims. Do not claim a website was tested; describe only the recorded audit. Return JSON only: {"introText": string}. Keep it under 1000 characters, friendly, specific and without pressure. No legal or financial advice.',
+          system: 'You write short, honest WhatsApp sales introductions for Forkfast, which sells online-ordering websites to food businesses in Kenya. Use ONLY the supplied verified findings. Never invent prices, features, faults or claims. Do not claim a website was tested; describe only the recorded audit. Return JSON only: {"introText": string}. Keep it under 500 characters, friendly, specific, natural and without pressure. Write like a real person texting, sometimes skip the final full stop. No legal or financial advice.',
           prompt: `Business: ${lead.business_name}\nLocation: ${[lead.branch, lead.town, lead.county, lead.location].filter(Boolean).join(', ') || 'not recorded'}\nWebsite audit classification: ${audit.classification}\nRecorded strengths: ${audit.strengths.slice(0, 6).join(' | ') || 'none'}\nRecorded weaknesses: ${audit.weaknesses.slice(0, 6).join(' | ') || 'none'}\nRecommended improvements: ${audit.recommendedImprovements.slice(0, 6).join(' | ') || 'none'}\nPreview link: ${previewUrl ?? 'none'}\nDeterministic draft to improve (keep its factual limits and do not add unsupported facts):\n${plan.introText}`,
           jsonSchema: {
             type: 'object',
@@ -1584,7 +1584,7 @@ export async function prepareLeadSales(
           },
           schemaName: 'forkfast_sales_intro',
           maxOutputTokens: 1200,
-          temperature: 0.2,
+          temperature: 0.4,
           leadId,
           screenshotId: triggerScreenshotId,
         })

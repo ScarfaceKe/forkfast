@@ -188,8 +188,14 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
     const admin = c.get('admin')
     const body = await readJson(c.req)
     const result = await service.sendFirstContact(c.env, db, admin.id, String(body.leadId ?? ''), String(body.phone ?? ''))
-    await recordAudit(db, { action: 'whatsapp.first_contact', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_message', entityId: result.messageId, request: c.req.raw })
+    await recordAudit(db, { action: 'whatsapp.first_contact', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_message', entityId: result.messageId, request: c.req.raw, metadata: { variant: result.variant } })
     return jsonOk(result, { status: 201 })
+  })
+
+  routes.get('/first-contact/variants', async (c) => {
+    const db = requireDb(c.env)
+    const stats = await service.firstContactVariantStats(db)
+    return jsonOk({ variants: stats })
   })
 
   routes.get('/unmatched', async (c) => jsonOk({ unmatched: await repo.listUnmatched(requireDb(c.env), 100) }))

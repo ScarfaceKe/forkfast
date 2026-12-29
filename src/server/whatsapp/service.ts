@@ -6,7 +6,7 @@ import { getLead } from '../leads/repository'
 import { getApprovedPreviewForLead } from '../demo/service'
 import { ApiError } from '../http/errors'
 import { enqueueJob } from '../jobs/queue'
-import { first, nowIso, run } from '../db/client'
+import { all, first, nowIso, run } from '../db/client'
 import type { Env } from '../env'
 import { isAiProvidersUnavailable, runAiTask } from '../ai'
 import * as repo from './repository'
@@ -182,6 +182,18 @@ async function sign(secret: string, body: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+export function humanizeReply(text: string): string {
+  const t = (text ?? '').trim()
+  if (!t) return t
+  // Occasionally drop the trailing full stop so the message reads like a
+  // real person typing on WhatsApp rather than an AI.
+  if (t.endsWith('.') && !t.endsWith('..')) {
+    const code = t.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
+    if (code % 3 === 0) return t.slice(0, -1)
+  }
+  return t
+}
+
 export function generateReplyCandidates(input: {
   inboundText: string
   history: repo.MessageRow[]
@@ -264,8 +276,9 @@ export function generateReplyCandidates(input: {
   // Ensure 3-4 candidates
   while (candidates.length < 3) push(`Thanks, ${name}. Preview: ${preview}`)
   const trimmed = candidates.slice(0, 4)
+  const humanized = trimmed.map((entry) => humanizeReply(entry))
   const selectedIndex = 0
-  return { candidates: trimmed, selectedIndex, reasoning, risk }
+  return { candidates: humanized, selectedIndex, reasoning, risk }
 }
 
 const WHATSAPP_REPLY_SCHEMA = {
@@ -307,6 +320,7 @@ export async function generateReplyCandidatesWithAi(
         'Use only the verified business information, real prices and real product details supplied. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
+        'Write like a real person texting on WhatsApp: short sentences, casual tone, sometimes skip the final full stop, no perfect punctuation every time, no AI disclaimer, no robotic phrases. ' +
         'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
         'Return JSON only.',
       prompt:
@@ -320,11 +334,11 @@ export async function generateReplyCandidatesWithAi(
       jsonSchema: WHATSAPP_REPLY_SCHEMA as unknown as Record<string, unknown>,
       schemaName: 'forkfast_whatsapp_reply',
       maxOutputTokens: 600,
-      temperature: 0.2,
+      temperature: 0.4,
     })
     const parsed = (result.json && typeof result.json === 'object' ? result.json : {}) as Record<string, unknown>
     const candidatesRaw = Array.isArray(parsed.candidates) ? parsed.candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : []
-    const candidates = [...new Set(candidatesRaw.map((entry) => entry.trim()))].slice(0, 4)
+    const candidates = [...new Set(candidatesRaw.map((entry) => humanizeReply(entry.trim())))].slice(0, 4)
     const selectedIndex = typeof parsed.selectedIndex === 'number' ? Math.max(0, Math.min(candidates.length - 1, Math.floor(parsed.selectedIndex))) : 0
     const reasoning = typeof parsed.reasoning === 'string' ? parsed.reasoning.slice(0, 500) : deterministic.reasoning
     const risk = (parsed.risk === 'high' ? 'high' : 'low') as 'low' | 'high'
@@ -601,13 +615,14 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
     await run(db, "UPDATE whatsapp_followups SET status = 'paused', note = ?, updated_at = ? WHERE id = ?", 'Automation paused.', nowIso(), followupId)
     return { skipped: true, reason: 'paused' }
   }
-  // business hours check
+  // business hours check (avoid lunch window 12:00-14:00)
   const hour = new Date().getHours()
-  if (hour < settings.businessHoursStart || hour >= settings.businessHoursEnd) {
+  const inLunch = hour >= 12 && hour < 14
+  if (hour < settings.businessHoursStart || hour >= settings.businessHoursEnd || inLunch) {
     // reschedule +1 hour
     const next = new Date(Date.now() + 60 * 60 * 1000).toISOString()
     await run(db, "UPDATE whatsapp_followups SET scheduled_at = ?, updated_at = ? WHERE id = ?", next, nowIso(), followupId)
-    return { skipped: true, reason: 'outside_business_hours' }
+    return { skipped: true, reason: inLunch ? 'lunch_window' : 'outside_business_hours' }
   }
   const lead = await getLead(db, row.lead_id)
   const previewUrl = await previewUrlForLead(env, db, row.lead_id)
@@ -632,19 +647,53 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
   return { sent: true, messageId: message.id }
 }
 
-export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string): Promise<{ messageId: string; followups: string[] }> {
+export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string): Promise<{ messageId: string; followups: string[]; variant: number }> {
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const permission = await whatsappPermission(db, leadId)
   if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
   const previewUrl = await previewUrlForLead(env, db, leadId)
-  const body = `Hi ${lead.businessName}, I came across your ${lead.category ?? 'business'} and put together a website preview showing how customers could browse your menu and order online. Have a look: ${previewUrl}. Would you be interested?`
+  const variants = [
+    `Hi ${lead.businessName}, made a quick preview of an ordering site for your ${lead.category ?? 'business'}: ${previewUrl}. Worth a look?`,
+    `${lead.businessName}, here is a short preview of how customers could order from you online: ${previewUrl}`,
+    `Hi ${lead.businessName}, I put together a quick site preview for you: ${previewUrl}. Have a look when free.`,
+  ]
+  const variantIndex = (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
+  const body = variants[variantIndex]
   const message = await createDraft(db, adminId, { leadId, phone, body, aiGenerated: true })
   const approved = await approveMessage(db, adminId, message.id)
   await queueMessageSend(db, adminId, approved.id)
   const conversation = await ensureConversation(db, leadId, phone, phoneToJid(phone))
   const followups = await scheduleFollowupSequence(db, adminId, conversation.id, leadId)
-  return { messageId: approved.id, followups }
+  return { messageId: approved.id, followups, variant: variantIndex }
+}
+
+export async function firstContactVariantStats(db: D1Database): Promise<{ variant: number; sent: number; replied: number; replyRate: number }[]> {
+  const rows = await all<{ variant: number; sent: number; replied: number }>(
+    db,
+    `SELECT CAST(json_extract(a.metadata, '$.variant') AS INTEGER) AS variant,
+            COUNT(*) AS sent,
+            SUM(CASE WHEN EXISTS (
+              SELECT 1 FROM whatsapp_messages m2
+              JOIN whatsapp_conversations c2 ON c2.id = m2.conversation_id
+              WHERE c2.lead_id = conv.lead_id
+                AND m2.direction = 'inbound'
+                AND m2.created_at >= m.created_at
+            ) THEN 1 ELSE 0 END) AS replied
+       FROM audit_log a
+       JOIN whatsapp_messages m ON m.id = a.entity_id
+       JOIN whatsapp_conversations conv ON conv.id = m.conversation_id
+      WHERE a.action = 'whatsapp.first_contact'
+        AND json_extract(a.metadata, '$.variant') IS NOT NULL
+      GROUP BY CAST(json_extract(a.metadata, '$.variant') AS INTEGER)
+      ORDER BY variant ASC`,
+  )
+  return rows.map((row) => ({
+    variant: Number(row.variant),
+    sent: Number(row.sent),
+    replied: Number(row.replied ?? 0),
+    replyRate: row.sent > 0 ? Number(row.replied ?? 0) / Number(row.sent) : 0,
+  }))
 }
 
 export { toMessage } from './repository'

@@ -1193,6 +1193,7 @@ export async function generateEmailReplyCandidatesWithAi(
         'Use only verified business information, real prices and real product details. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
+        'Write like a real person: short sentences, casual tone, sometimes skip the final full stop, no robotic phrases, no AI disclaimer. ' +
         'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
         'Return JSON only.',
       prompt:
@@ -1204,7 +1205,7 @@ export async function generateEmailReplyCandidatesWithAi(
       jsonSchema: EMAIL_REPLY_SCHEMA as unknown as Record<string, unknown>,
       schemaName: 'forkfast_email_reply',
       maxOutputTokens: 700,
-      temperature: 0.2,
+      temperature: 0.4,
     })
     const parsed = (result.json && typeof result.json === 'object' ? result.json : {}) as Record<string, unknown>
     const candidatesRaw = Array.isArray(parsed.candidates) ? parsed.candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : []

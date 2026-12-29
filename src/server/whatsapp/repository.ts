@@ -457,7 +457,7 @@ export async function getAutomationSettings(db: D1Database): Promise<{
     manual_takeover_default: number; allowed_auto_types: string; pause_all: number
   }>(db, 'SELECT * FROM whatsapp_automation_settings WHERE id = ?', 'default')
   if (!row) {
-    return { autoReplyEnabled: true, autoFollowupEnabled: true, maxFollowups: 2, followupFirstDays: 3, followupSecondDays: 4, businessHoursStart: 8, businessHoursEnd: 18, timezone: 'Africa/Nairobi', manualTakeoverDefault: false, allowedAutoTypes: ['text'], pauseAll: false }
+    return { autoReplyEnabled: true, autoFollowupEnabled: true, maxFollowups: 2, followupFirstDays: 3, followupSecondDays: 4, businessHoursStart: 9, businessHoursEnd: 17, timezone: 'Africa/Nairobi', manualTakeoverDefault: false, allowedAutoTypes: ['text'], pauseAll: false }
   }
   let allowed: string[] = ['text']
   try { allowed = JSON.parse(row.allowed_auto_types) as string[] } catch { allowed = ['text'] }

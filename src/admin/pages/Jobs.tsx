@@ -1,4 +1,4 @@
-import { RotateCw, TriangleAlert, Workflow } from 'lucide-react'
+import { Play, RotateCw, TriangleAlert, Workflow } from 'lucide-react'
 import { useState } from 'react'
 
 import type { JobDto, JobListResponse } from '../../shared/sales-api'
@@ -21,7 +21,27 @@ export function JobMonitor({ canWrite }: { canWrite: boolean }) {
   const path = `/api/admin/jobs${tab === 'all' ? '' : `?status=${tab}`}`
   const { data, error, loading, reload } = useAdminQuery<JobListResponse>(path)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [processing, setProcessing] = useState(false)
+  const [processNotice, setProcessNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+
+  const processNext = async () => {
+    setProcessing(true)
+    setActionError(null)
+    setProcessNotice(null)
+    const result = await adminPost<{ claimed: number; succeeded: number; failed: number }>('/api/admin/jobs/process', { limit: 1 })
+    setProcessing(false)
+    if (!result.ok) {
+      setActionError(result.message)
+      return
+    }
+    setProcessNotice(
+      result.data.claimed
+        ? `Ran ${result.data.claimed} due job: ${result.data.succeeded} succeeded, ${result.data.failed} failed. Run again for the next job.`
+        : 'No due jobs are waiting.',
+    )
+    reload()
+  }
 
   const retry = async (id: string) => {
     setBusyId(id)
@@ -38,9 +58,16 @@ export function JobMonitor({ canWrite }: { canWrite: boolean }) {
     <div className="space-y-6">
       <PageHeader
         title="Jobs & Failures"
-        description="Background work runs from durable database rows. Research, drafting, delivery and follow-ups will use this queue in later stages."
+        description="Background work runs from durable database rows. On the live Worker a cron tick runs every minute. On the preview site, run the next due job here."
         badge={<Badge tone="green">Live infrastructure</Badge>}
+        actions={
+          <Button variant="secondary" onClick={() => void processNext()} loading={processing} disabled={!canWrite}>
+            <Play className="size-3.5" aria-hidden /> Process next due job
+          </Button>
+        }
       />
+
+      {processNotice && <Notice tone="info" title="Queue processed">{processNotice}</Notice>}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Queued" value={counts?.queued ?? 0} icon={Workflow} hint="Waiting for the next tick" />

@@ -234,28 +234,33 @@ export function ScreenshotIntakeForm({ canWrite, onUploaded }: { canWrite: boole
   const submit = async () => {
     setError(null)
     setNotice(null)
-    const valid = picked.files.filter((entry) => !entry.error)
+    const valid = picked.files.filter((entry) => !entry.error && entry.status === 'ready')
     if (!valid.length) {
       setError('Choose at least one JPG, PNG or WebP screenshot first.')
       return
     }
     setSubmitting(true)
     setProgress(0)
-    setCreatedLeadId(null)
-    setUploadedCount(0)
     const uploading = new Set(valid.map((entry) => entry.key))
     picked.setFiles((current) => current.map((entry) => (uploading.has(entry.key) ? { ...entry, status: 'uploading', progress: 0, error: null } : entry)))
     const form = new FormData()
-    for (const entry of valid) form.append('files', entry.file)
+    for (const entry of valid) {
+      form.append('files', entry.file)
+      form.append('fileKeys', entry.key)
+    }
     appendFields(form)
-    const result = await uploadWithProgress<{ leadId: string; screenshots: { id: string; originalFilename: string }[]; errors: { filename: string; message: string }[] }>(
-      '/api/admin/leads/screenshot-intake',
-      form,
-      (percent) => {
-        setProgress(percent)
-        picked.setFiles((current) => current.map((entry) => (uploading.has(entry.key) ? { ...entry, progress: percent } : entry)))
-      },
-    )
+    // After a partial success, remaining files join the same lead instead of
+    // creating a second staging submission.
+    const target = createdLeadId ? `/api/admin/leads/${createdLeadId}/screenshots` : '/api/admin/leads/screenshot-intake'
+    const result = await uploadWithProgress<{
+      leadId?: string
+      screenshots?: { id: string; originalFilename: string }[]
+      errors?: { filename: string; message: string; key?: string }[]
+      acceptedKeys?: string[]
+    }>(target, form, (percent) => {
+      setProgress(percent)
+      picked.setFiles((current) => current.map((entry) => (uploading.has(entry.key) ? { ...entry, progress: percent } : entry)))
+    })
     setSubmitting(false)
     if (!result.ok) {
       const failure = result as ApiFailure
@@ -264,21 +269,32 @@ export function ScreenshotIntakeForm({ canWrite, onUploaded }: { canWrite: boole
       return
     }
     const data = result.data
-    const errorByName = new Map((data.errors ?? []).map((entry) => [entry.filename, entry.message]))
+    const accepted = new Set(data.acceptedKeys ?? [])
+    const errorByKey = new Map<string, string>()
+    const errorByName = new Map<string, string>()
+    for (const entry of data.errors ?? []) {
+      if (entry.key) errorByKey.set(entry.key, entry.message)
+      errorByName.set(entry.filename, entry.message)
+    }
     const storedNames = new Set((data.screenshots ?? []).map((entry) => entry.originalFilename))
+    let acceptedCount = 0
     picked.setFiles((current) =>
       current.map((entry) => {
         if (!uploading.has(entry.key)) return entry
-        const message = errorByName.get(entry.file.name)
-        if (message) return { ...entry, status: 'failed', error: message }
-        if (storedNames.has(entry.file.name)) return { ...entry, status: 'uploaded', progress: 100, error: null }
-        return entry
+        const message = errorByKey.get(entry.key) ?? errorByName.get(entry.file.name)
+        if (message && !accepted.has(entry.key)) return { ...entry, status: 'failed', error: message }
+        if (accepted.has(entry.key) || storedNames.has(entry.file.name)) {
+          acceptedCount += 1
+          return { ...entry, status: 'uploaded', progress: 100, error: null }
+        }
+        return { ...entry, status: 'failed', error: 'The server did not confirm this file. Retry the upload.' }
       }),
     )
-    setCreatedLeadId(data.leadId)
-    setUploadedCount(data.screenshots?.length ?? 0)
+    const stored = data.screenshots?.length ?? acceptedCount
+    if (data.leadId) setCreatedLeadId(data.leadId)
+    setUploadedCount((count) => count + stored)
     setProgress(100)
-    setNotice(`${data.screenshots?.length ?? 0} screenshot(s) stored and queued for extraction.${data.errors?.length ? ` ${data.errors.length} failed — retry below.` : ''}`)
+    setNotice(`${stored} screenshot(s) stored and queued for extraction.${data.errors?.length ? ` ${data.errors.length} failed — retry below.` : ''}`)
     onUploaded?.()
   }
 
@@ -289,17 +305,24 @@ export function ScreenshotIntakeForm({ canWrite, onUploaded }: { canWrite: boole
     picked.patch(key, { status: 'uploading', progress: 0, error: null })
     const form = new FormData()
     form.append('files', entry.file)
+    form.append('fileKeys', entry.key)
     appendFields(form)
     const target = createdLeadId ? `/api/admin/leads/${createdLeadId}/screenshots` : '/api/admin/leads/screenshot-intake'
-    const result = await uploadWithProgress<{ screenshots?: { id: string }[]; leadId?: string }>(target, form, (percent) => picked.patch(key, { progress: percent }))
+    const result = await uploadWithProgress<{ screenshots?: { id: string }[]; leadId?: string; acceptedKeys?: string[]; errors?: { message: string; key?: string }[] }>(target, form, (percent) => picked.patch(key, { progress: percent }))
     setRetrying(null)
     if (!result.ok) {
       picked.patch(key, { status: 'failed', error: result.message })
       return
     }
+    const serverError = (result.data.errors ?? [])[0]?.message
+    if (serverError) {
+      picked.patch(key, { status: 'failed', error: serverError })
+      return
+    }
     if (!createdLeadId && result.data.leadId) setCreatedLeadId(result.data.leadId)
     picked.patch(key, { status: 'uploaded', progress: 100, error: null })
     setUploadedCount((count) => count + 1)
+    setNotice('Failed screenshot uploaded on retry.')
     onUploaded?.()
   }
 
@@ -409,8 +432,8 @@ export function ScreenshotIntakeForm({ canWrite, onUploaded }: { canWrite: boole
       </details>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={() => void submit()} loading={submitting} disabled={submitting || !picked.files.some((entry) => !entry.error)}>
-          <Upload className="size-3.5" aria-hidden /> {uploadedCount > 0 ? 'Submit remaining screenshots' : 'Upload and analyse screenshots'}
+        <Button onClick={() => void submit()} loading={submitting} disabled={submitting || !picked.files.some((entry) => entry.status === 'ready' && !entry.error)}>
+          <Upload className="size-3.5" aria-hidden /> {uploadedCount > 0 ? 'Upload remaining screenshots' : 'Upload and analyse screenshots'}
         </Button>
         {uploadedCount > 0 && (
           <>
@@ -439,11 +462,12 @@ export function ScreenshotUploader({ leadId, canWrite, onUploaded }: { leadId: s
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState<string | null>(null)
 
   if (!canWrite) return null
 
   const upload = async () => {
-    const valid = picked.files.filter((entry) => !entry.error)
+    const valid = picked.files.filter((entry) => !entry.error && entry.status === 'ready')
     if (!valid.length) {
       setError('Choose at least one JPG, PNG or WebP screenshot.')
       return
@@ -455,28 +479,43 @@ export function ScreenshotUploader({ leadId, canWrite, onUploaded }: { leadId: s
     const keys = new Set(valid.map((entry) => entry.key))
     picked.setFiles((current) => current.map((entry) => (keys.has(entry.key) ? { ...entry, status: 'uploading', progress: 0, error: null } : entry)))
     const form = new FormData()
-    for (const entry of valid) form.append('files', entry.file)
+    for (const entry of valid) {
+      form.append('files', entry.file)
+      form.append('fileKeys', entry.key)
+    }
     form.set('source', source)
     if (sourceUrl.trim()) form.set('sourceUrl', sourceUrl.trim())
     if (statement.trim()) form.set('description', statement.trim())
-    const result = await uploadWithProgress<{ screenshots: { id: string; originalFilename: string }[] }>(
-      `/api/admin/leads/${leadId}/screenshots`,
-      form,
-      (percent) => {
-        setProgress(percent)
-        picked.setFiles((current) => current.map((entry) => (keys.has(entry.key) ? { ...entry, progress: percent } : entry)))
-      },
-    )
+    const result = await uploadWithProgress<{
+      screenshots: { id: string; originalFilename: string }[]
+      errors?: { filename: string; message: string; key?: string }[]
+      acceptedKeys?: string[]
+    }>(`/api/admin/leads/${leadId}/screenshots`, form, (percent) => {
+      setProgress(percent)
+      picked.setFiles((current) => current.map((entry) => (keys.has(entry.key) ? { ...entry, progress: percent } : entry)))
+    })
     setUploading(false)
     if (!result.ok) {
       setError(result.message)
       picked.setFiles((current) => current.map((entry) => (keys.has(entry.key) ? { ...entry, status: 'failed', error: result.message } : entry)))
       return
     }
-    const stored = new Set(result.data.screenshots.map((entry) => entry.originalFilename))
-    picked.setFiles((current) => current.map((entry) => (keys.has(entry.key) && stored.has(entry.file.name) ? { ...entry, status: 'uploaded', progress: 100 } : entry)))
-    setNotice(`${result.data.screenshots.length} screenshot(s) added and queued. Existing extraction results were kept.`)
-    picked.clear()
+    const accepted = new Set(result.data.acceptedKeys ?? [])
+    const errorByKey = new Map<string, string>()
+    for (const entry of result.data.errors ?? []) if (entry.key) errorByKey.set(entry.key, entry.message)
+    picked.setFiles((current) =>
+      current.map((entry) => {
+        if (!keys.has(entry.key)) return entry
+        const message = errorByKey.get(entry.key)
+        if (message && !accepted.has(entry.key)) return { ...entry, status: 'failed', error: message }
+        if (accepted.has(entry.key) || result.data.screenshots.some((shot) => shot.originalFilename === entry.file.name)) {
+          return { ...entry, status: 'uploaded', progress: 100, error: null }
+        }
+        return { ...entry, status: 'failed', error: 'The server did not confirm this file. Retry the upload.' }
+      }),
+    )
+    const failed = result.data.errors?.length ?? 0
+    setNotice(`${result.data.screenshots.length} screenshot(s) added and queued. Existing extraction results were kept.${failed ? ` ${failed} failed — retry below.` : ''}`)
     onUploaded()
   }
 
@@ -484,12 +523,15 @@ export function ScreenshotUploader({ leadId, canWrite, onUploaded }: { leadId: s
     const entry = picked.files.find((candidate) => candidate.key === key)
     if (!entry) return
     if (entry.error?.startsWith('Only JPG') || entry.error?.includes('larger than') || entry.error === 'This file is empty.') return
+    setRetrying(key)
     picked.patch(key, { status: 'uploading', progress: 0, error: null })
     const form = new FormData()
     form.append('files', entry.file)
+    form.append('fileKeys', entry.key)
     form.set('source', source)
     if (sourceUrl.trim()) form.set('sourceUrl', sourceUrl.trim())
-    const result = await uploadWithProgress<{ screenshots: { id: string }[] }>(`/api/admin/leads/${leadId}/screenshots`, form, (percent) => picked.patch(key, { progress: percent }))
+    const result = await uploadWithProgress<{ screenshots: { id: string }[]; errors?: { message: string }[] }>(`/api/admin/leads/${leadId}/screenshots`, form, (percent) => picked.patch(key, { progress: percent }))
+    setRetrying(null)
     if (!result.ok) {
       picked.patch(key, { status: 'failed', error: result.message })
       return
@@ -523,7 +565,7 @@ export function ScreenshotUploader({ leadId, canWrite, onUploaded }: { leadId: s
         aria-label="Add screenshots to this lead"
         className="block w-full text-[12.5px] text-zinc-600 file:mr-3 file:h-9 file:rounded-lg file:border-0 file:bg-white file:px-3 file:text-[12.5px] file:font-semibold file:text-zinc-700 file:ring-1 file:ring-zinc-300"
       />
-      <PickedFilesList files={picked.files} disabled={uploading} onRemove={(key) => picked.remove(key)} onRetry={(key) => void retry(key)} retrying={null} />
+      <PickedFilesList files={picked.files} disabled={uploading} onRemove={(key) => picked.remove(key)} onRetry={(key) => void retry(key)} retrying={retrying} />
       {uploading && (
         <div>
           <div className="h-2 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
@@ -533,7 +575,7 @@ export function ScreenshotUploader({ leadId, canWrite, onUploaded }: { leadId: s
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void upload()} loading={uploading} disabled={uploading || !picked.files.some((entry) => !entry.error)}>
+        <Button onClick={() => void upload()} loading={uploading} disabled={uploading || !picked.files.some((entry) => entry.status === 'ready' && !entry.error)}>
           <Upload className="size-3.5" aria-hidden /> Add screenshots
         </Button>
         <span className="text-[11.5px] text-zinc-500">JPG, PNG, WebP · {Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB max each</span>

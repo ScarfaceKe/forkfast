@@ -1070,4 +1070,90 @@ describe('Prompt 23 screenshot intelligence acceptance tests', () => {
     expect(await count('SELECT COUNT(*) AS n FROM lead_field_corrections WHERE lead_id = ?', leads[0].id)).toBeGreaterThan(0)
     await drain()
   })
+
+  it('keeps successful uploads when one file in a batch fails, and reports per-file keys', async () => {
+    vision.set('mixed-good.png', {
+      extraction: ex({ businessName: 'Mixed Batch Bistro', brandName: 'Mixed Batch Bistro', category: 'Restaurant', contacts: [contact('0700001601', { whatsapp: true, town: 'Nakuru', county: 'Nakuru' })], locations: [location({ town: 'Nakuru', county: 'Nakuru' })] }),
+    })
+    const form = new FormData()
+    form.append('files', pngFile('mixed-good.png'))
+    form.append('fileKeys', 'good-key')
+    form.append('files', new File([new TextEncoder().encode('not an image')], 'broken.png', { type: 'image/png' }))
+    form.append('fileKeys', 'bad-key')
+    const upload = await call('owner', '/leads/screenshot-intake', { method: 'POST', headers: { Origin: origin }, body: form })
+    const payload = (await upload.json()) as { ok: true; data: { leadId: string; screenshots: { id: string; originalFilename: string }[]; errors: { filename: string; key?: string; message: string }[]; acceptedKeys: string[] } }
+    expect(upload.status).toBe(201)
+    expect(payload.data.screenshots).toHaveLength(1)
+    expect(payload.data.acceptedKeys).toEqual(['good-key'])
+    expect(payload.data.errors).toHaveLength(1)
+    expect(payload.data.errors[0]).toMatchObject({ filename: 'broken.png', key: 'bad-key' })
+    expect(payload.data.errors[0]?.message).toContain('Only JPG, PNG, WebP and PDF')
+    await drain()
+    const [lead] = await leadsForBrand('Mixed Batch Bistro')
+    expect(lead?.primary_phone).toBe('+254700001601')
+    const intel = await getIntelligence(lead!.id)
+    expect(intel.screenshots).toHaveLength(1)
+    expect(intel.screenshots[0]?.status).toBe('completed')
+    const content = await call('owner', `/leads/${lead!.id}/screenshots/${payload.data.screenshots[0]!.id}/content`)
+    expect(content.status).toBe(200)
+    expect((await content.arrayBuffer()).byteLength).toBe(PNG_BYTES.byteLength)
+
+    // Adding files to an existing lead also keeps the valid file when another file is invalid.
+    vision.set('mixed-extra.png', {
+      extraction: ex({ businessName: 'Mixed Batch Bistro', brandName: 'Mixed Batch Bistro', contacts: [contact('0700001601', { whatsapp: true, town: 'Nakuru', county: 'Nakuru' })], products: [{ name: 'Batch Chips', price: 'KES 150', category: 'Sides', variations: [] }] }),
+    })
+    const more = new FormData()
+    more.append('files', pngFile('mixed-extra.png'))
+    more.append('fileKeys', 'extra-key')
+    more.append('files', new File([new TextEncoder().encode('still not an image')], 'broken-2.png', { type: 'image/png' }))
+    more.append('fileKeys', 'bad-key-2')
+    const added = await call('owner', `/leads/${lead!.id}/screenshots`, { method: 'POST', headers: { Origin: origin }, body: more })
+    const addedPayload = (await added.json()) as { ok: true; data: { screenshots: { id: string }[]; errors: { key?: string }[]; acceptedKeys: string[] } }
+    expect(added.status).toBe(201)
+    expect(addedPayload.data.screenshots).toHaveLength(1)
+    expect(addedPayload.data.acceptedKeys).toEqual(['extra-key'])
+    expect(addedPayload.data.errors[0]?.key).toBe('bad-key-2')
+    await drain()
+    const after = await getIntelligence(lead!.id)
+    expect(after.screenshots).toHaveLength(2)
+    expect(after.extracted.products.map((product) => product.name)).toContain('Batch Chips')
+    expect(await leadsForBrand('Mixed Batch Bistro')).toHaveLength(1)
+  })
+
+  it('queues a real website audit when a manually submitted lead includes a website URL', async () => {
+    const host = 'manual-lead.example'
+    sites = siteFor(host, {
+      '/': html(page('Manual Website Bistro', '<header><nav><a href="/menu">Menu</a></nav></header><main><p>Manual Website Bistro. Call 0700001701. Menu items KES 300. Located in Thika. Open 8am-8pm. Delivery.</p></main>', VIEWPORT)),
+      '/menu': html(page('Menu', '<main><p>Manual Pilau KES 300</p></main>', VIEWPORT)),
+    })
+    const created = await call('owner', '/leads', json({
+      businessName: 'Manual Website Bistro',
+      category: 'restaurant',
+      location: 'Thika',
+      town: 'Thika',
+      county: 'Kiambu',
+      websiteUrl: `https://${host}`,
+      websiteStatus: 'has',
+      channels: [{ kind: 'whatsapp', value: '0700001701', verified: true }],
+      sources: ['Google Maps'],
+      verification: 'public_source',
+      status: 'new',
+    }))
+    const body = (await created.json()) as { ok: true; data: { lead: { id: string; websiteUrl: string | null } } }
+    expect(created.status, JSON.stringify(body)).toBe(201)
+    expect((await call('viewer', '/jobs/process', json({ limit: 1 }))).status).toBe(403)
+    const processed = await call('owner', '/jobs/process', json({ limit: 1 }))
+    const processedBody = (await processed.json()) as { ok: true; data: { claimed: number } }
+    expect(processed.status).toBe(200)
+    expect(processedBody.data.claimed).toBeGreaterThan(0)
+    await drain()
+    const intel = await getIntelligence(body.data.lead.id)
+    expect(intel.websiteAudits.length).toBeGreaterThan(0)
+    expect(intel.latestAudit?.requestedUrl).toBe(`https://${host}/`)
+    expect(intel.latestAudit?.classification).toBe('lacks_online_ordering')
+    expect(intel.latestAudit?.pagesInspected.length).toBeGreaterThanOrEqual(1)
+    // No permission was recorded, so no WhatsApp conversation or outbound message is created.
+    expect(intel.sales?.outreachStatus).toBe('blocked_no_permission')
+    expect(intel.conversations).toHaveLength(0)
+  })
 })

@@ -94,6 +94,14 @@ export async function storeAttachment(
     customMetadata: { leadId, uploadedBy: adminId },
   })
 
+  // Read the object back before reporting success. A file is only accepted
+  // when private storage can actually return it with the expected size.
+  const verified = await env.FILES.get(storageKey).catch(() => null)
+  if (!verified || (typeof verified.size === 'number' && verified.size !== buffer.byteLength)) {
+    await env.FILES.delete(storageKey).catch(() => undefined)
+    throw new ApiError(503, 'storage_verification_failed', 'The file could not be verified in private storage. Try the upload again.')
+  }
+
   try {
     await db
       .prepare(

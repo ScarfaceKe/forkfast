@@ -40,6 +40,7 @@ import type { Env } from '../env'
 import { ApiError, handleApiError, unavailable, unauthorized } from '../http/errors'
 import { jsonOk } from '../http/responses'
 import { dueJobCount, jobCounts, listJobs, retryJob, type JobRow, type JobStatus } from '../jobs/queue'
+import { runDueJobs } from '../jobs/handlers'
 import type {
   AdminListResponse,
   AdminProfile,
@@ -285,6 +286,26 @@ routes.get('/jobs', async (c) => {
   const [jobs, counts] = await Promise.all([listJobs(db, { status: filter, limit: 100 }), jobCounts(db)])
   const body: JobListResponse = { jobs: jobs.map(toJob), counts: counts as JobCounts }
   return jsonOk(body)
+})
+
+// Manual trigger for surfaces without a cron trigger (for example Sites preview).
+// Runs one due job by default so a slow vision or website inspection stays inside
+// the request limit. Live production also has a one-minute cron tick.
+routes.post('/jobs/process', requireWrite, async (c) => {
+  const db = requireDb(c.env)
+  const admin = c.get('admin')
+  const body = await (c.req.json().catch(() => null)) as { limit?: unknown } | null
+  const limit = Math.max(1, Math.min(Number(body?.limit ?? 1) || 1, 5))
+  const summary = await runDueJobs(db, c.env, { worker: `admin:${admin.id.slice(0, 8)}`, limit, handlerTimeoutMs: 55_000 })
+  await recordAudit(db, {
+    action: 'system.manual_job_process',
+    actor: { id: admin.id, email: admin.email },
+    entityType: 'job',
+    entityId: 'queue',
+    metadata: { ...summary, requestedLimit: limit },
+    request: c.req.raw,
+  })
+  return jsonOk(summary)
 })
 
 routes.post('/jobs/:id/retry', requireWrite, async (c) => {

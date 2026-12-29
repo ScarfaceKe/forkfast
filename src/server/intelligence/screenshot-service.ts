@@ -237,6 +237,12 @@ async function storeScreenshot(
   return row
 }
 
+export interface ScreenshotUploadResult {
+  screenshots: ScreenshotDto[]
+  errors: { filename: string; message: string; key?: string }[]
+  acceptedKeys: string[]
+}
+
 export async function registerScreenshotsForLead(
   env: Env,
   db: D1Database,
@@ -246,15 +252,34 @@ export async function registerScreenshotsForLead(
   sourceRaw: string,
   sourceUrlRaw: string | null,
   description: string | null,
-): Promise<ScreenshotDto[]> {
+  clientKeys: string[] = [],
+): Promise<ScreenshotUploadResult> {
   const source = isSource(sourceRaw) ? sourceRaw : 'other'
   const sourceUrl = normaliseWebUrl(sourceUrlRaw)?.url ?? null
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one screenshot.')
   const rows: ScreenshotRow[] = []
-  for (const file of files) {
-    rows.push(await storeScreenshot(env, db, leadId, adminId, file, source, sourceUrl, description))
+  const screenshots: ScreenshotDto[] = []
+  const acceptedKeys: string[] = []
+  const errors: ScreenshotUploadResult['errors'] = []
+  let firstError: unknown = null
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index]!
+    const key = (clientKeys[index] ?? '').trim().slice(0, 120)
+    try {
+      const row = await storeScreenshot(env, db, leadId, adminId, file, source, sourceUrl, description)
+      rows.push(row)
+      screenshots.push(screenshotDto(db, row, row.lead_id === leadId ? [leadId] : []))
+      acceptedKeys.push(key)
+    } catch (error) {
+      if (!firstError) firstError = error
+      errors.push({ filename: file.name || 'screenshot', message: error instanceof Error ? error.message : 'Upload failed.', key })
+    }
+  }
+  if (!rows.length) {
+    if (firstError instanceof ApiError) throw firstError
+    throw new ApiError(400, 'upload_failed', errors[0]?.message ?? 'No screenshot could be stored.', { errors })
   }
   for (const row of rows) await enqueueScreenshotProcessing(db, row.id, adminId)
   await recordAudit(db, {
@@ -262,9 +287,9 @@ export async function registerScreenshotsForLead(
     actor: { id: adminId, email: null },
     entityType: 'lead',
     entityId: leadId,
-    metadata: { count: rows.length, source, sourceUrl },
+    metadata: { count: rows.length, failed: errors.length, source, sourceUrl },
   })
-  return rows.map((row) => screenshotDto(db, row, row.lead_id === leadId ? [leadId] : []))
+  return { screenshots, errors, acceptedKeys }
 }
 
 export async function reprocessScreenshot(env: Env, db: D1Database, screenshotId: string, adminId: string): Promise<void> {
@@ -300,7 +325,8 @@ export async function submitScreenshotIntake(
   sourceRaw: string,
   sourceUrlRaw: string | null,
   manual: ScreenshotIntakeManualFields = {},
-): Promise<{ leadId: string; screenshots: ScreenshotDto[]; errors: { filename: string; message: string }[] }> {
+  clientKeys: string[] = [],
+): Promise<{ leadId: string; screenshots: ScreenshotDto[]; errors: { filename: string; message: string; key?: string }[]; acceptedKeys: string[] }> {
   if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one screenshot.')
   if (files.length > 10) throw new ApiError(422, 'too_many_files', 'Upload at most 10 screenshots at a time. Add more to the same lead afterwards.')
   const source = isSource(sourceRaw) ? sourceRaw : 'other'
@@ -370,19 +396,26 @@ export async function submitScreenshotIntake(
     )
   }
 
-  const errors: { filename: string; message: string }[] = []
+  const errors: { filename: string; message: string; key?: string }[] = []
+  const acceptedKeys: string[] = []
   let firstError: unknown = null
-  for (const file of files) {
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index]!
+    const key = (clientKeys[index] ?? '').trim().slice(0, 120)
     try {
       const row = await storeScreenshot(env, db, leadId, adminId, file, source, sourceUrl, 'Screenshot intake submission.')
       screenshots.push(screenshotDto(db, row, [leadId]))
+      acceptedKeys.push(key)
     } catch (error) {
       if (!firstError) firstError = error
-      errors.push({ filename: file.name || 'screenshot', message: error instanceof Error ? error.message : 'Upload failed.' })
+      errors.push({ filename: file.name || 'screenshot', message: error instanceof Error ? error.message : 'Upload failed.', key })
     }
   }
   if (!screenshots.length) {
-    await run(db, 'DELETE FROM leads WHERE id = ? AND is_staging = 1', leadId)
+    await db.batch([
+      db.prepare('DELETE FROM lead_permissions WHERE lead_id = ?').bind(leadId),
+      db.prepare('DELETE FROM leads WHERE id = ? AND is_staging = 1').bind(leadId),
+    ])
     if (firstError instanceof ApiError) throw firstError
     throw new ApiError(400, 'upload_failed', errors[0]?.message ?? 'No screenshot could be stored.', { errors })
   }
@@ -394,7 +427,7 @@ export async function submitScreenshotIntake(
     entityId: leadId,
     metadata: { screenshots: screenshots.length, failed: errors.length, source, sourceUrl },
   })
-  return { leadId, screenshots, errors }
+  return { leadId, screenshots, errors, acceptedKeys }
 }
 
 async function ensureBrand(db: D1Database, rawName: string): Promise<{ id: string; name: string; nameKey: string } | null> {
@@ -1454,7 +1487,14 @@ export async function prepareLeadSales(
         : audit.classification === 'strong_online_ordering' || audit.classification === 'reasonably_good'
           ? 'has'
           : 'needs_improvement'
-  await run(db, 'UPDATE leads SET website_status = ?, updated_at = ? WHERE id = ?', websiteStatus, nowIso(), leadId)
+  // Automated audit status updates apply to screenshot-derived leads and to
+  // leads whose website status is still unknown. A status recorded by hand on
+  // a manually entered lead is preserved; the audit report still stores its
+  // own classification for review.
+  const managesWebsiteStatus = Boolean(lead.origin_screenshot_id) || !lead.website_status || lead.website_status === 'unknown'
+  if (managesWebsiteStatus) {
+    await run(db, 'UPDATE leads SET website_status = ?, updated_at = ? WHERE id = ?', websiteStatus, nowIso(), leadId)
+  }
 
   // 2. Personalised preview using only verified products from the screenshots.
   const demoCategory = (mapLeadCategoryToDemo(lead.category ?? '') ?? 'restaurant') as DemoCategoryKey

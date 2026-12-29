@@ -409,6 +409,24 @@ export function LeadIntelligenceView({ leadId, canWrite, compact = false }: { le
     await load(true)
   }
 
+  const processNextJob = async () => {
+    setBusy('jobs')
+    setMessage(null)
+    const result = await adminPost<{ claimed: number; succeeded: number; failed: number }>('/api/admin/jobs/process', { limit: 1 })
+    setBusy(null)
+    if (!result.ok) {
+      setMessage({ tone: 'error', text: result.message })
+      return
+    }
+    setMessage({
+      tone: 'info',
+      text: result.data.claimed
+        ? `Processed ${result.data.claimed} queued job (${result.data.succeeded} succeeded, ${result.data.failed} failed). Press again to run the next job.`
+        : 'No due jobs are waiting.',
+    })
+    await load(true)
+  }
+
   const saveCorrection = async () => {
     setBusy('correction')
     setMessage(null)
@@ -459,6 +477,11 @@ export function LeadIntelligenceView({ leadId, canWrite, compact = false }: { le
           {lead.primaryPhone && <Badge tone="blue">{lead.primaryPhone}</Badge>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <Button variant="secondary" onClick={() => void processNextJob()} loading={busy === 'jobs'}>
+              <RotateCw className="size-3.5" aria-hidden /> Process next job
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => void refresh()}>
             <RefreshCw className="size-3.5" aria-hidden /> Refresh
           </Button>
@@ -470,7 +493,7 @@ export function LeadIntelligenceView({ leadId, canWrite, compact = false }: { le
         </div>
       </div>
 
-      {message && <Notice tone={message.tone} title={message.tone === 'error' ? 'Could not save' : message.tone === 'warn' ? 'Nothing to save' : 'Saved'}>{message.text}</Notice>}
+      {message && <Notice tone={message.tone} title={message.tone === 'error' ? 'Action failed' : message.tone === 'warn' ? 'Nothing to save' : 'Status updated'}>{message.text}</Notice>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Business" description="Parent brand groups branches for organisation only. Each branch/contact stays independent.">

@@ -34,7 +34,7 @@ import { enqueueJob } from '../jobs/queue'
 
 const strField = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
-async function readScreenshotForm(request: Request): Promise<{ files: File[]; source: string; sourceUrl: string | null; manual: ScreenshotIntakeManualFields }> {
+async function readScreenshotForm(request: Request): Promise<{ files: File[]; keys: string[]; source: string; sourceUrl: string | null; manual: ScreenshotIntakeManualFields }> {
   const contentType = request.headers.get('content-type') ?? ''
   if (!contentType.includes('multipart/form-data')) {
     throw new ApiError(400, 'bad_request', 'Send screenshots as multipart form data.')
@@ -67,12 +67,27 @@ async function readScreenshotForm(request: Request): Promise<{ files: File[]; so
   if (shoppingMall) manual.shoppingMall = shoppingMall
   if (branch) manual.branch = branch
   if (websiteUrl) manual.websiteUrl = websiteUrl
+  const keys = form.getAll('fileKeys').map((value) => strField(value, 120))
   return {
     files,
+    keys,
     source: strField(form.get('source'), 30) || 'other',
     sourceUrl: strField(form.get('sourceUrl'), 500) || null,
     manual,
   }
+}
+
+/** Manually saved leads with a website URL get the same audit and sales preparation job. */
+async function queueSalesPrepareForWebsite(db: D1Database, leadId: string, websiteUrl: string | null, adminId: string, keySuffix: string): Promise<void> {
+  if (!normaliseWebUrl(websiteUrl ?? '')) return
+  await enqueueJob(db, {
+    type: 'lead.sales.prepare',
+    payload: { leadId },
+    idempotencyKey: `lead.sales.prepare:manual:${leadId}:${keySuffix}`,
+    maxAttempts: 3,
+    priority: 30,
+    createdBy: adminId,
+  })
 }
 
 function handleLeadError(error: unknown): Response {
@@ -138,8 +153,8 @@ export function createLeadRoutes(): Hono<AdminEnv> {
   routes.post('/screenshot-intake', requireWrite, async (c) => {
     const db = requireDb(c.env)
     const admin = c.get('admin')
-    const { files, source, sourceUrl, manual } = await readScreenshotForm(c.req.raw)
-    const result = await submitScreenshotIntake(c.env, db, admin.id, files, source, sourceUrl, manual)
+    const { files, keys, source, sourceUrl, manual } = await readScreenshotForm(c.req.raw)
+    const result = await submitScreenshotIntake(c.env, db, admin.id, files, source, sourceUrl, manual, keys)
     await recordAudit(db, {
       action: 'lead.screenshot_intake_submitted',
       actor: { id: admin.id, email: admin.email },
@@ -189,6 +204,7 @@ export function createLeadRoutes(): Hono<AdminEnv> {
       metadata: { businessName: lead.businessName, category: lead.category, status: lead.status },
       request: c.req.raw,
     })
+    await queueSalesPrepareForWebsite(db, lead.id, lead.websiteUrl, admin.id, `website:${normaliseWebUrl(lead.websiteUrl ?? '')?.url ?? 'created'}`)
     return jsonOk({ lead }, { status: 201 })
   })
 
@@ -232,7 +248,8 @@ export function createLeadRoutes(): Hono<AdminEnv> {
     const files = form.getAll('files').filter((value): value is File => typeof File !== 'undefined' && value instanceof File)
     if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one screenshot.')
     if (files.length > 10) throw new ApiError(422, 'too_many_files', 'Upload at most 10 screenshots at a time. Add more to the same lead afterwards.')
-    const screenshots = await registerScreenshotsForLead(
+    const keys = form.getAll('fileKeys').map((value) => strField(value, 120))
+    const result = await registerScreenshotsForLead(
       c.env,
       db,
       leadId,
@@ -241,8 +258,9 @@ export function createLeadRoutes(): Hono<AdminEnv> {
       strField(form.get('source'), 30) || 'other',
       strField(form.get('sourceUrl'), 500) || null,
       strField(form.get('description'), 500) || null,
+      keys,
     )
-    return jsonOk({ screenshots }, { status: 201 })
+    return jsonOk(result, { status: 201 })
   })
 
   routes.get('/:leadId/screenshots/:screenshotId/content', async (c) => {
@@ -321,6 +339,7 @@ export function createLeadRoutes(): Hono<AdminEnv> {
   routes.put('/:id', requireWrite, async (c) => {
     const db = requireDb(c.env)
     const admin = c.get('admin')
+    const previous = await getLead(db, c.req.param('id'))
     const parsed = parseLeadInput(await readJson(c.req))
     const lead = await updateLead(db, c.req.param('id'), admin.id, parsed)
     if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
@@ -332,6 +351,14 @@ export function createLeadRoutes(): Hono<AdminEnv> {
       metadata: { businessName: lead.businessName, status: lead.status, websiteStatus: lead.websiteStatus },
       request: c.req.raw,
     })
+    const previousSite = previous?.websiteUrl ? normaliseWebUrl(previous.websiteUrl)?.url ?? previous.websiteUrl : null
+    const nextSite = lead.websiteUrl ? normaliseWebUrl(lead.websiteUrl)?.url ?? lead.websiteUrl : null
+    if (nextSite && nextSite !== previousSite) {
+      await queueSalesPrepareForWebsite(db, lead.id, lead.websiteUrl, admin.id, `website:${nextSite}:${Date.now()}`)
+    } else if (nextSite) {
+      const audited = await first<{ id: string }>(db, 'SELECT id FROM website_audits WHERE lead_id = ? LIMIT 1', lead.id)
+      if (!audited) await queueSalesPrepareForWebsite(db, lead.id, lead.websiteUrl, admin.id, `website:${nextSite}`)
+    }
     return jsonOk({ lead })
   })
 

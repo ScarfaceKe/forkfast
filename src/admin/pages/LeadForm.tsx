@@ -30,6 +30,7 @@ import {
 } from '../../shared/leads'
 import { Badge, Button, Card, Notice, PageHeader } from '../components/ui'
 import { AttachmentManager } from '../components/AttachmentManager'
+import { ScreenshotIntakeForm } from '../components/ScreenshotIntake'
 import { adminGet, adminPost, adminPut } from '../lib/api'
 import { useAdminQuery } from '../lib/use-api'
 
@@ -77,6 +78,7 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(Boolean(id))
+  const [entryMode, setEntryMode] = useState<'screenshots' | 'manual'>('screenshots')
 
   const load = () => {
     if (!id) return
@@ -219,7 +221,7 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
         description={
           id
             ? 'Changes are audited. Communication permission is stored separately from qualification.'
-            : 'Register one food business. Save a draft at any time — name, location and one confirmed channel are only required to move past research.'
+            : 'Submit screenshots for AI reading, or enter one business manually. Save a draft at any time — name, location and one confirmed channel are only required to move past research.'
         }
         actions={
           <Link to={id ? `/admin/leads/${id}` : '/admin/leads'} className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">
@@ -228,6 +230,38 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
         }
       />
 
+      {!id && (
+        <div role="tablist" aria-label="Lead submission method" className="inline-flex rounded-xl border border-zinc-200 bg-white p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'screenshots'}
+            onClick={() => setEntryMode('screenshots')}
+            className={`h-8 rounded-lg px-3 text-[12.5px] font-semibold ${entryMode === 'screenshots' ? 'bg-forest text-white' : 'text-zinc-600 hover:bg-zinc-50'}`}
+          >
+            Upload screenshots
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'manual'}
+            onClick={() => setEntryMode('manual')}
+            className={`h-8 rounded-lg px-3 text-[12.5px] font-semibold ${entryMode === 'manual' ? 'bg-forest text-white' : 'text-zinc-600 hover:bg-zinc-50'}`}
+          >
+            Manual entry
+          </button>
+        </div>
+      )}
+
+      {!id && entryMode === 'screenshots' ? (
+        <Card
+          title="Submit screenshots"
+          description="Pick one or several screenshots from your phone gallery or computer. Forkfast stores each original, reads it with vision, creates one independent lead per phone number, inspects any website and prepares a personalised preview."
+        >
+          <ScreenshotIntakeForm canWrite={canWrite} />
+        </Card>
+      ) : (
+        <>
       {error && (
         <Notice tone="error" title="Could not save">
           {error}
@@ -643,6 +677,8 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
           <Save className="size-3.5" aria-hidden /> Save lead
         </Button>
       </div>
+        </>
+      )}
     </div>
   )
 }

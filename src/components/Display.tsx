@@ -24,7 +24,7 @@ export function Logo({ tone = 'light', className }: { tone?: 'light' | 'dark'; c
           strokeLinejoin="round"
         />
       </svg>
-      <span className="text-[24px] leading-none">Forkfast</span>
+      <span className="text-[24px] leading-none">My Restaurant</span>
     </span>
   )
 }

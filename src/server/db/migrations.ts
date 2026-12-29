@@ -1369,7 +1369,7 @@ export const MIGRATIONS: Migration[] = [
 
       // --- Seed default test pricing ----------------------------------------
       `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_standard', 'standard_price', '500000', 'Standard Website Package (KES minor units)', 1, datetime('now'))`,
-      `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_setup', 'setup_fee', '100000', 'One-time Setup Fee (KES minor units)', 1, datetime('now'))`,
+      `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_setup', 'setup_fee', '500000', 'One-time Setup Fee (KES minor units)', 1, datetime('now'))`,
       `INSERT OR IGNORE INTO pricing_config (id, key, value, label, is_test, updated_at) VALUES ('pricing_maintenance', 'maintenance_monthly', '50000', 'Monthly Maintenance (KES minor units)', 1, datetime('now'))`,
     ],
   },
@@ -1555,7 +1555,7 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE website_pricing ADD COLUMN domain_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN third_party_disclosure TEXT`,
       `ALTER TABLE website_pricing ADD COLUMN lifetime_price_minor INTEGER NOT NULL DEFAULT 3000000`,
-      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 300000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
+      `UPDATE website_pricing SET standard_price_minor = 500000, setup_fee_minor = 500000, lifetime_price_minor = 3000000, active = 1, version = 1, updated_at = datetime('now') WHERE id = 'default' AND standard_price_minor = 0`,
 
       // --- Price change audit ----------------------------------------------
       `CREATE TABLE IF NOT EXISTS pricing_audit (
@@ -1989,8 +1989,8 @@ export const MIGRATIONS: Migration[] = [
       "ALTER TABLE backup_runs ADD COLUMN asset_checksum TEXT",
       "ALTER TABLE backup_runs ADD COLUMN asset_count INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE backup_runs ADD COLUMN asset_bytes INTEGER NOT NULL DEFAULT 0",
-      "UPDATE website_pricing SET setup_fee_minor = 300000, maintenance_monthly_minor = 0, updated_at = datetime('now') WHERE id = 'default' AND updated_by IS NULL",
-      "UPDATE pricing_config SET value = '300000', updated_at = datetime('now') WHERE key = 'setup_fee'",
+      "UPDATE website_pricing SET setup_fee_minor = 500000, maintenance_monthly_minor = 0, updated_at = datetime('now') WHERE id = 'default' AND updated_by IS NULL",
+      "UPDATE pricing_config SET value = '500000', updated_at = datetime('now') WHERE key = 'setup_fee'",
       "UPDATE pricing_config SET value = '50000', updated_at = datetime('now') WHERE key = 'maintenance_monthly'",
       "CREATE TABLE IF NOT EXISTS restaurant_menu_items (\n        id TEXT PRIMARY KEY,\n        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,\n        name TEXT NOT NULL,\n        description TEXT,\n        category TEXT,\n        price_minor INTEGER NOT NULL DEFAULT 0,\n        image_url TEXT,\n        variants TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(variants)),\n        extras TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(extras)),\n        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),\n        sort_order INTEGER NOT NULL DEFAULT 0,\n        created_at TEXT NOT NULL,\n        updated_at TEXT NOT NULL\n      )",
       "CREATE INDEX IF NOT EXISTS restaurant_menu_items_website ON restaurant_menu_items (website_id, sort_order, created_at)",
@@ -2246,6 +2246,15 @@ export const MIGRATIONS: Migration[] = [
         updated_at TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS whatsapp_auth_state_updated ON whatsapp_auth_state (updated_at)`,
+    ],
+  },
+
+  {
+    version: 31,
+    name: 'business_contact_settings',
+    statements: [
+      `INSERT OR IGNORE INTO system_settings (key, value, updated_at, updated_by) VALUES ('business_whatsapp', '"254740413458"', '2026-12-29T00:00:00.000Z', 'system')`,
+      `INSERT OR IGNORE INTO system_settings (key, value, updated_at, updated_by) VALUES ('business_name', '"My Restaurant"', '2026-12-29T00:00:00.000Z', 'system')`,
     ],
   },
 

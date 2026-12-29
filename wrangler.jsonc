@@ -21,7 +21,7 @@
   // Public origin and environment for cookie Secure/CSRF checks.
   "vars": {
     "APP_ENV": "production",
-    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev",
+    "APP_ORIGIN": "https://myrestaurant.cc.cd",
     // Owner confirmed the Google AI Studio project has no billing account linked
     // and Groq's live headers showed the free plan. Without these confirmations
     // the router blocks the provider instead of risking a paid call.
@@ -30,6 +30,13 @@
   },
   // The postbuild script strips source maps, so do not ask Wrangler to upload them.
   "upload_source_maps": false,
+  // Keep the workers.dev URL working alongside the custom domain.
+  "workers_dev": true,
+  // Custom domain routes - requires the domain to be active on Cloudflare DNS first.
+  "routes": [
+    { "pattern": "myrestaurant.cc.cd", "custom_domain": true },
+    { "pattern": "www.myrestaurant.cc.cd", "custom_domain": true }
+  ],
   // Cron-triggered job execution - runs the internal tick every minute
   // to keep the autonomous engine moving 24/7. Requires JOBS_TICK_SECRET to be set.
   "triggers": {

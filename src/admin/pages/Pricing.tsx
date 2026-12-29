@@ -17,7 +17,7 @@ interface Pricing {
 }
 
 export function PricingPage({ canWrite }: { canWrite: boolean }) {
-  const [form, setForm] = useState<Pricing>({ currency: 'KES', standardPriceMinor: 500000, lifetimePriceMinor: 3000000, setupFeeMinor: 500000, maintenanceMonthlyMinor: 500000, depositMinor: 0, active: true, paymentMethods: ['mpesa'], version: 1, hostingDisclosure: '', domainDisclosure: '', thirdPartyDisclosure: '' })
+  const [form, setForm] = useState<Pricing>({ currency: 'KES', standardPriceMinor: 500000, lifetimePriceMinor: 3000000, setupFeeMinor: 500000, maintenanceMonthlyMinor: 0, depositMinor: 0, active: true, paymentMethods: ['mpesa'], version: 1, hostingDisclosure: '', domainDisclosure: '', thirdPartyDisclosure: '' })
   const [msg, setMsg] = useState('')
 
   useEffect(() => {

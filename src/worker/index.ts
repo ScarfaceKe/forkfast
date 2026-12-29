@@ -2,6 +2,9 @@ import { Hono } from 'hono'
 
 import { CATEGORIES, MENU } from '../data'
 import { readConfig } from '../server/config'
+import { newId, nowIso } from '../server/db/client'
+import { generatePreview, approvePreview } from '../server/demo/service'
+import { DEMO_CATEGORIES } from '../shared/demo'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -209,6 +212,39 @@ app.get('/demo/:previewId', async (c) => {
   }))
 })
 
+// Public demo entry point: ensures a demo preview exists for the requested
+// category (creating a system lead and preview on first use) then redirects.
+app.get('/demo/category/:category', async (c) => {
+  const db = c.env.DB
+  if (!db) return c.text('Preview unavailable.', 503)
+  const category = c.req.param('category')
+  if (!DEMO_CATEGORIES.some((item) => item.key === category)) return c.text('Unknown category.', 404)
+  const existing = await db.prepare('SELECT id FROM demo_previews WHERE category = ? ORDER BY updated_at DESC LIMIT 1').bind(category).first<{ id: string }>()
+  if (existing) return c.redirect(`/demo/${existing.id}`, 302)
+  const sampleNames: Record<string, string> = {
+    burger: "Mama Njeri's Burger House",
+    pizza: 'Pizza Roma',
+    chicken: 'Crispy Chicken Point',
+    shawarma: 'Shawarma Hub',
+    'nyama-choma': 'Nyama Choma Spot',
+    fish: 'Fish Point Grill',
+    restaurant: 'Home Taste Restaurant',
+    bakery: 'Fresh Oven Bakery',
+    'cake-studio': 'Sweet Cake Studio',
+    pastry: 'Pastry Corner',
+    cafe: 'Cafe Kisima',
+  }
+  const businessName = sampleNames[category] ?? category
+  const leadId = newId()
+  const now = nowIso()
+  await db.prepare(`INSERT INTO leads (id, business_name, name_key, category, subcategory, description, business_model, offerings, website_status, website_url, website_domain, website_issues, location, town, county, shopping_mall, branch, maps_url, status, qualification, outreach_ready, sources, source_url, verification, physically_visited, contacted, priority, duplicate_of, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, '', '', 'ready_made', '[]', 'none', '', '', '[]', 'CBD', 'Nairobi', '', '', '', '', 'draft', 'incomplete', 0, '[]', '', 'manual', 0, 0, 0, NULL, 'system', ?, ?)`).bind(leadId, businessName, businessName.toLowerCase().replace(/[^a-z0-9]+/g, ''), category, now, now).run()
+  await db.prepare("INSERT INTO lead_permissions (lead_id, status, channels, created_at, updated_at) VALUES (?, 'not_obtained', '[]', ?, ?)").bind(leadId, now, now).run()
+  const preview = await generatePreview(db, 'system', leadId, { category: category as any, content: { businessName }, status: 'draft' })
+  await approvePreview(db, 'system', preview.id)
+  return c.redirect(`/demo/${preview.id}`, 302)
+})
+
+
 async function liveSiteHtml(db: D1Database, site: LiveSite, origin = ''): Promise<string> {
   await ensureMenuSeeded(db, site.websiteId)
   const [menu, settings] = await Promise.all([menuForPublic(db, site.websiteId), getOrderSettings(db, site.websiteId)])
@@ -275,6 +311,13 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     const isAdminPath = url.pathname === '/admin' || url.pathname.startsWith('/admin/')
+
+    // Redirect www to the apex domain so visitors who type www still reach the site.
+    const host = url.hostname.toLowerCase()
+    if (host === 'www.myrestaurant.cc.cd') {
+      url.hostname = 'myrestaurant.cc.cd'
+      return Response.redirect(url.toString(), 301)
+    }
 
     // Administrator sign-in is password based and handled by /api/admin/auth;
     // no third-party auth wrapper sits in front of the storefront or the API.

@@ -127,6 +127,15 @@ export function createPublicPurchaseRoutes() {
       },
     })
   })
+  routes.get('/business-contact', async (c) => {
+    const db = c.env.DB
+    if (!db) return c.json({ ok: true, data: { whatsapp: null } })
+    const row = await db.prepare("SELECT value FROM system_settings WHERE key = 'business_whatsapp'").first<{ value: string }>()
+    let whatsapp: string | null = null
+    try { whatsapp = row ? JSON.parse(row.value) : null } catch { whatsapp = row?.value ?? null }
+    return c.json({ ok: true, data: { whatsapp } })
+  })
+
   routes.all('*', () => { throw new ApiError(404, 'not_found', 'Unknown endpoint.') })
   routes.onError((error) => handleApiError(error))
   return routes

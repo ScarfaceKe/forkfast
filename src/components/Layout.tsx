@@ -316,7 +316,7 @@ export function Footer() {
       </div>
       <div className="container-page flex flex-col gap-2 border-t border-white/10 py-6 text-[13px] text-on-forest-muted sm:flex-row sm:justify-between">
         <p>
-          © {new Date().getFullYear()} {SITE.name}. Demo storefront: no payments are taken.
+          © {new Date().getFullYear()} {SITE.name}. Professional websites for food businesses.
         </p>
         <p>
           {SITE.hours[0].days} {SITE.hours[0].time}

@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowRight, ChefHat, MapPin, ShoppingBag, Star } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { motion } from 'motion/react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
 
 import { ButtonLink } from '../components/Button'
-import { CategoryTile, DealCard, DishCard, PromoBurger, PromoFresh, PromoPizza } from '../components/Cards'
-import { AvatarStack, Photo, Reveal, SectionHeading, Stars } from '../components/Display'
-import { CATEGORIES, CATEGORY_BAND, FLASH_DEALS, HERO, MENU, STATS, STEPS, TOP_PICKS } from '../data'
+import { AvatarStack, Reveal, SectionHeading } from '../components/Display'
+import { HERO } from '../data'
+import { DEMO_HERO_PHOTOS } from '../shared/demo'
 import { cx, useDocumentTitle } from '../lib/hooks'
 
 const ease = [0.22, 1, 0.36, 1] as const
@@ -49,11 +49,8 @@ function Hero() {
             transition={{ duration: 0.7, ease }}
             className="text-[clamp(3.2rem,1.6rem+5.4vw,6rem)] leading-[1.02] font-bold tracking-[-0.03em]"
           >
-            <span className="text-sun">{HERO.titleAccent}</span>
-            <br />
-            {HERO.title.split(' ').slice(0, 2).join(' ')}
-            <br />
-            {HERO.title.split(' ').slice(2).join(' ')}
+            <span className="text-sun">{HERO.titleAccent}</span>{' '}
+            {HERO.title}
           </motion.h1>
           <motion.p
             initial={{ opacity: 0, y: 16 }}
@@ -63,42 +60,28 @@ function Hero() {
           >
             {HERO.body}
           </motion.p>
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.22, ease }} className="mt-10">
-            <ButtonLink to="/menu" size="lg" iconRight={<ArrowRight className="size-5 transition-transform group-hover:translate-x-0.5" aria-hidden />} className="group">
-              {HERO.cta}
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.22, ease }} className="mt-10 flex flex-wrap gap-3">
+            <ButtonLink to="/#designs" size="lg" className="group">
+              VIEW WEBSITE DEMOS
+            </ButtonLink>
+            <ButtonLink to="/#pricing" variant="outline-light" size="lg" className="group">
+              VIEW PRICING
+            </ButtonLink>
+            <ButtonLink to="https://wa.me/254740413458" variant="outline-light" size="lg" className="group">
+              {HERO.whatsappCta}
             </ButtonLink>
           </motion.div>
         </div>
 
-        <div className="relative flex flex-col items-center">
-          <motion.figure initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: 0.6 }} className="mb-4 flex flex-col items-center text-center">
-            <Stars value={5} showValue={false} size={15} />
-            <blockquote className="mt-2 max-w-[300px] text-[15px] leading-snug">“{HERO.quote}”</blockquote>
-          </motion.figure>
-          <motion.div initial={{ opacity: 0, scale: 0.9, rotate: -6 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ duration: 0.9, delay: 0.1, ease }} className="relative w-full max-w-[380px]">
-            <div className="absolute inset-x-[8%] top-[12%] bottom-[2%] rounded-[44%] bg-[radial-gradient(closest-side,rgb(247_195_46/0.28),transparent)]" aria-hidden />
-            <Photo name="burgerStack" eager className="relative w-full drop-shadow-[0_40px_40px_rgb(0_0_0/0.45)] motion-safe:animate-float" />
-          </motion.div>
-          <Sparkle className="absolute bottom-[-6%] left-[-4%] size-10 motion-safe:animate-spin-slow lg:left-[-14%]" />
-        </div>
-
-        <div className="relative hidden flex-col items-start gap-6 lg:flex">
-          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.25, ease }} className="w-full max-w-[240px]">
-            <BlobFrame className="aspect-[0.92]">
-              <div className="relative size-full bg-[linear-gradient(160deg,#ffd659,#f7a72e)]">
-                <Photo name="hotdog" eager className="absolute top-[18%] left-[-14%] w-[128%] -rotate-[22deg]" alt="Hot dog with mustard" />
-                <Photo name="fries" eager className="absolute bottom-[2%] left-[34%] w-[48%] rotate-[8deg]" alt="" />
-              </div>
-            </BlobFrame>
-          </motion.div>
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="flex flex-col gap-2">
+        <div className="relative flex flex-col items-center lg:col-span-2">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: 0.6 }} className="flex flex-col items-center text-center">
             <AvatarStack count={4} />
-            <p className="mt-1 text-[15px]">{HERO.customers}</p>
+            <p className="mt-3 text-[15px] text-on-forest-muted">{HERO.customers}</p>
           </motion.div>
         </div>
 
         <a
-          href="#offers"
+          href="#designs"
           aria-label="Scroll to offers"
           className="round absolute right-[clamp(16px,5vw,100px)] bottom-8 hidden size-12 items-center justify-center rounded-full border-[1.5px] border-white/70 text-white transition-colors hover:bg-white hover:text-forest md:flex"
         >
@@ -109,43 +92,24 @@ function Hero() {
   )
 }
 
-function Offers() {
+function WhatWeBuild() {
+  const items = [
+    { title: 'Your own restaurant website', body: 'A personalised website for your business, with your restaurant name, logo, photographs, menu and contact details.' },
+    { title: 'Online ordering system', body: 'Your customers can browse your menu, select products, customise their meals, add items to their cart and submit orders online.' },
+    { title: 'Interactive food customisation', body: 'Customers can select toppings, ingredients, sauces, sides and extras according to the options you provide.' },
+    { title: 'Online payments', body: 'Support the restaurant\'s own connected payment account, including supported M-Pesa payment options.' },
+    { title: 'Restaurant management dashboard', body: 'Manage products, prices, photographs, availability, orders and restaurant settings.' },
+    { title: 'Delivery and collection', body: 'Allow customers to choose available delivery or collection options.' },
+    { title: 'Website editing', body: 'You can manage your own menu, products, prices and available website settings.' },
+  ]
   return (
-    <section id="offers" className="container-page scroll-mt-24 pt-20 md:pt-28" aria-label="Offers">
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="grid gap-6">
-          <Reveal>
-            <PromoFresh />
-          </Reveal>
-          <Reveal delay={0.08}>
-            <PromoPizza />
-          </Reveal>
-        </div>
-        <Reveal delay={0.14} className="h-full">
-          <PromoBurger className="h-full" />
-        </Reveal>
-      </div>
-    </section>
-  )
-}
-
-function TopPicks() {
-  const picks = TOP_PICKS.map((slug) => MENU.find((d) => d.slug === slug)!)
-  return (
-    <section className="container-page pt-24 md:pt-28" aria-labelledby="picks">
-      <SectionHeading
-        align="center"
-        title={<span id="picks">Our top picks</span>}
-        action={
-          <Link to="/menu" className="inline-flex min-h-10 items-center gap-1.5 text-[15px] font-medium text-leaf hover:underline">
-            See the full menu <ArrowRight className="size-4" aria-hidden />
-          </Link>
-        }
-      />
-      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
-        {picks.map((d, i) => (
-          <Reveal key={d.slug} delay={(i % 3) * 0.06}>
-            <DishCard dish={d} />
+    <section className="container-page pt-24 md:pt-28" aria-labelledby="build">
+      <SectionHeading align="center" title={<span id="build">WHAT WE BUILD FOR YOUR RESTAURANT</span>} />
+      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((it, i) => (
+          <Reveal key={it.title} delay={(i % 3) * 0.06} className="rounded-[var(--radius-md)] bg-card p-6 shadow-[var(--shadow-card)]">
+            <h3 className="text-[19px] font-semibold">{it.title}</h3>
+            <p className="mt-3 text-[15px] leading-relaxed text-muted">{it.body}</p>
           </Reveal>
         ))}
       </div>
@@ -153,61 +117,119 @@ function TopPicks() {
   )
 }
 
-// Desktop positions for the floating category tiles around the pizza board.
-const TILE_SPOTS = [
-  'lg:left-[8%] lg:top-[30%]',
-  'lg:left-[27%] lg:top-[4%]',
-  'lg:right-[3%] lg:top-[24%]',
-  'lg:left-[50%] lg:top-[56%]',
-  'lg:left-[25%] lg:top-[66%]',
-  'lg:right-[16%] lg:top-[-2%]',
-]
-
-function Categories() {
+function ExploreDesigns() {
+  const designs = [
+    { key: 'burger', name: 'Burger restaurant website', category: 'Burgers', description: 'A bold burger shop website with online ordering and meal customisation.' },
+    { key: 'pizza', name: 'Pizza restaurant website', category: 'Pizza', description: 'A pizza website with sizes, toppings and collection or delivery.' },
+    { key: 'shawarma', name: 'Shawarma and wraps website', category: 'Shawarma and wraps', description: 'A shawarma and wraps website with quick online ordering.' },
+    { key: 'chicken', name: 'Chicken and fast food website', category: 'Chicken', description: 'A chicken and fast food website with combos and sides.' },
+    { key: 'fish', name: 'Fish and samaki website', category: 'Fish and Samaki', description: 'A fish and samaki website with grilled and fried options.' },
+    { key: 'nyama-choma', name: 'Nyama choma and BBQ website', category: 'Nyama Choma and BBQ', description: 'A nyama choma and BBQ website with grilled meat menus.' },
+    { key: 'restaurant', name: 'Restaurant and takeaway website', category: 'Restaurants and takeaways', description: 'A general restaurant and takeaway website for everyday dining.' },
+    { key: 'bakery', name: 'Bakery website', category: 'Bakeries', description: 'A bakery website with bread, pastries and cake displays.' },
+    { key: 'cake-studio', name: 'Cake studio website', category: 'Cake studios', description: 'A cake studio website with custom cake requests.' },
+    { key: 'pastry', name: 'Desserts website', category: 'Desserts', description: 'A desserts website for pastries, cupcakes and doughnuts.' },
+    { key: 'cafe', name: 'Cafe website', category: 'Cafés', description: 'A cafe website for coffee, tea and light bites.' },
+  ]
   return (
-    <section className="mt-24 bg-lime md:mt-28" aria-labelledby="cats">
-      <div className="container-page py-16 md:py-20">
-        <SectionHeading align="split" title={<span id="cats">{CATEGORY_BAND.title}</span>} body={CATEGORY_BAND.body} />
-        <div className="relative mt-10 lg:mt-6 lg:h-[560px]">
-          <div className="pointer-events-none relative mx-auto hidden aspect-[6/5] w-[min(100%,620px)] lg:absolute lg:top-[2%] lg:right-[4%] lg:block" aria-hidden>
-            <Photo name="pizzaBoard" className="absolute inset-0 size-full drop-shadow-[0_30px_40px_rgb(0_0_0/0.3)]" alt="" />
-          </div>
-          <ul className="no-scrollbar -mx-4 flex gap-4 overflow-x-auto px-4 pb-4 lg:static lg:mx-0 lg:block lg:overflow-visible lg:p-0">
-            {CATEGORIES.slice(0, 6).map((c, i) => (
-              <li key={c.id} className={cx('shrink-0 lg:absolute', TILE_SPOTS[i])}>
-                <Reveal delay={i * 0.06}>
-                  <CategoryTile category={c} to={`/menu?category=${c.id}`} />
-                </Reveal>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-6 flex justify-end lg:absolute lg:right-0 lg:bottom-0 lg:mt-0">
-            <ButtonLink to="/menu" variant="leaf" size="sm">
-              {CATEGORY_BAND.cta}
-            </ButtonLink>
-          </div>
+    <section className="container-page pt-24 md:pt-28" aria-labelledby="designs">
+      <SectionHeading align="center" title={<span id="designs">EXPLORE OUR RESTAURANT WEBSITE DESIGNS</span>} body="Looking for a professional website for your restaurant? Explore our website demonstrations below and discover how your business could look online." />
+      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {designs.map((d, i) => (
+          <Reveal key={d.key} delay={(i % 3) * 0.06} className="overflow-hidden rounded-[var(--radius-md)] bg-card shadow-[var(--shadow-card)]">
+            <img src={DEMO_HERO_PHOTOS[d.key as keyof typeof DEMO_HERO_PHOTOS]} alt={d.name} className="aspect-[16/10] w-full object-cover" />
+            <div className="p-6">
+              <h3 className="text-[19px] font-semibold">{d.name}</h3>
+              <p className="mt-1 text-[13px] font-medium text-leaf">{d.category}</p>
+              <p className="mt-2 text-[14px] text-muted">{d.description}</p>
+              <div className="mt-4">
+                <ButtonLink to={`/demo/category/${d.key}`} variant="sun" size="sm">View Demo</ButtonLink>
+              </div>
+            </div>
+          </Reveal>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function useBusinessWhatsapp() {
+  const [number, setNumber] = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/api/public/business-contact')
+      .then((r) => r.json())
+      .then((d: any) => setNumber(d?.data?.whatsapp ?? null))
+      .catch(() => setNumber(null))
+  }, [])
+  return number
+}
+
+function waLink(number: string | null, message: string) {
+  if (!number) return '#'
+  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`
+}
+
+function WhatsAppEnquiry() {
+  const number = useBusinessWhatsapp()
+  const message = 'Hello My Restaurant! I have viewed your website demonstrations and I am interested in getting a professional website with an online ordering system for my business. Please tell me how we can get started.'
+  return (
+    <section className="container-page pt-24 md:pt-28" aria-labelledby="enquiry">
+      <div className="rounded-[var(--radius-xl)] bg-forest p-8 text-white md:p-12">
+        <h2 id="enquiry" className="text-[clamp(1.9rem,1.2rem+1.8vw,2.6rem)] font-semibold">LIKE WHAT YOU SEE? LET'S BUILD ONE FOR YOUR BUSINESS!</h2>
+        <p className="mt-4 max-w-[640px] text-[16px] leading-relaxed text-on-forest-muted">Whether you own a restaurant, burger shop, pizza business, café, bakery or any other food business, My Restaurant can build a professional website with an online ordering system tailored to your business.</p>
+        <div className="mt-6">
+          <a href={waLink(number, message)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET MY RESTAURANT WEBSITE</a>
         </div>
       </div>
     </section>
   )
 }
 
-function FlashDeals() {
-  const [a, b, featured, c, d] = FLASH_DEALS
+function Pricing() {
+  const number = useBusinessWhatsapp()
+  const monthlyMsg = 'Hello My Restaurant. I am interested in the monthly website package costing KSh 5,000 setup plus KSh 5,000 monthly. Please help me get started.'
+  const lifetimeMsg = 'Hello My Restaurant. I am interested in the lifetime website package costing KSh 30,000 one-time. Please help me get started.'
   return (
-    <section className="container-page pt-20 md:pt-24" aria-labelledby="deals">
-      <SectionHeading align="center" title={<span id="deals">Flash deals: ending soon!</span>} />
-      <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-[1fr_1.05fr_1fr]">
-        <div className="flex flex-col">
-          <DealCard deal={a} index={0} />
-          <DealCard deal={b} index={1} />
+    <section className="container-page pt-24 md:pt-28" aria-labelledby="pricing">
+      <SectionHeading align="center" title={<span id="pricing">Pricing</span>} body="Transparent pricing. No hidden fees." />
+      <div className="mt-10 grid gap-6 md:grid-cols-2">
+        <div className="rounded-[var(--radius-md)] bg-card p-8 shadow-[var(--shadow-card)]">
+          <h3 className="text-[22px] font-semibold">Monthly website package</h3>
+          <ul className="mt-4 space-y-1 text-[15px] text-muted">
+            <li>Website setup fee: KSh 5,000</li>
+            <li>Monthly subscription: KSh 5,000</li>
+            <li>Initial payment: KSh 10,000</li>
+            <li>Subsequent monthly payments: KSh 5,000</li>
+          </ul>
+          <p className="mt-4 text-[14px] text-muted">The initial payment covers the KSh 5,000 setup fee and the first KSh 5,000 monthly subscription.</p>
+          <ul className="mt-4 space-y-1 text-[14px] text-muted">
+            <li>Professional restaurant website</li>
+            <li>Online ordering system</li>
+            <li>Menu and product display</li>
+            <li>Mobile-responsive design</li>
+            <li>Basic technical support and maintenance while the subscription is active</li>
+          </ul>
+          <div className="mt-6">
+            <a href={waLink(number, monthlyMsg)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
+          </div>
         </div>
-        <div className="md:order-first md:col-span-2 lg:order-none lg:col-span-1">
-          <DealCard deal={featured} index={2} featured />
-        </div>
-        <div className="flex flex-col">
-          <DealCard deal={c} index={3} />
-          <DealCard deal={d} index={4} />
+        <div className="rounded-[var(--radius-md)] bg-card p-8 shadow-[var(--shadow-card)]">
+          <h3 className="text-[22px] font-semibold">Lifetime website package</h3>
+          <ul className="mt-4 space-y-1 text-[15px] text-muted">
+            <li>One-time payment: KSh 30,000</li>
+            <li>No recurring My Restaurant monthly subscription</li>
+          </ul>
+          <ul className="mt-4 space-y-1 text-[14px] text-muted">
+            <li>Professional restaurant website</li>
+            <li>Online ordering system</li>
+            <li>Menu and product display</li>
+            <li>Mobile-responsive design</li>
+            <li>Access to self-service menu and content updates</li>
+          </ul>
+          <p className="mt-4 text-[14px] text-muted">Lifetime means no recurring My Restaurant subscription. It does not mean free lifetime hosting, domain renewals or third-party services. Staff-assisted maintenance requests cost KSh 500 per approved request. Major redesigns, new features and custom integrations are separately quoted. Any third-party or domain-related costs are disclosed transparently.</p>
+          <div className="mt-6">
+            <a href={waLink(number, lifetimeMsg)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
+          </div>
         </div>
       </div>
     </section>
@@ -215,66 +237,23 @@ function FlashDeals() {
 }
 
 function HowItWorks() {
-  const icons = [ChefHat, ShoppingBag, MapPin]
+  const steps = [
+    { n: '1', title: 'Explore our designs', body: 'Browse the restaurant website demonstrations and find a style you like.' },
+    { n: '2', title: 'Choose a package', body: 'Pick the monthly or lifetime package that suits your business.' },
+    { n: '3', title: 'Contact us on WhatsApp', body: 'Send a message with your requirements and preferred package.' },
+    { n: '4', title: 'We build your website', body: 'We create and launch your professional restaurant website with online ordering.' },
+  ]
   return (
     <section className="container-page pt-24 md:pt-28" aria-labelledby="how">
-      <div className="grid gap-10 rounded-[var(--radius-xl)] bg-card p-8 md:p-12 lg:grid-cols-[0.9fr_2fr] lg:items-center">
-        <div>
-          <SectionHeading title={<span id="how">Hot food in three steps</span>} body="No account needed. Your cart and orders stay on this device." />
-          <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5">
-            {STATS.map((s) => (
-              <div key={s.label}>
-                <dt className="text-[13px] text-muted">{s.label}</dt>
-                <dd className="text-[26px] font-semibold tracking-[-0.02em]">{s.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        <ol className="grid gap-4 md:grid-cols-3">
-          {STEPS.map((s, i) => {
-            const Icon = icons[i]
-            return (
-              <li key={s.title}>
-                <Reveal delay={i * 0.08} className="flex h-full flex-col gap-3 rounded-[var(--radius-md)] bg-white p-6 shadow-[var(--shadow-card)]">
-                  <span className="round flex size-12 items-center justify-center rounded-full bg-sun text-ink">
-                    <Icon className="size-5" aria-hidden />
-                  </span>
-                  <span className="text-[13px] font-medium text-muted">Step {i + 1}</span>
-                  <h3 className="text-[19px] font-semibold">{s.title}</h3>
-                  <p className="text-[15px] leading-relaxed text-muted">{s.body}</p>
-                </Reveal>
-              </li>
-            )
-          })}
-        </ol>
-      </div>
-    </section>
-  )
-}
-
-function ReviewsStrip() {
-  return (
-    <section className="container-page pt-24 pb-24 md:pt-28 md:pb-28" aria-labelledby="loved">
-      <SectionHeading
-        align="split"
-        title={<span id="loved">Loved by 1,500+ people a week</span>}
-        body={
-          <span className="inline-flex items-center gap-2 text-ink">
-            <Star className="size-4 text-sun" fill="currentColor" strokeWidth={0} aria-hidden />
-            4.8 average from verified orders
-          </span>
-        }
-        action={
-          <ButtonLink to="/reviews" variant="outline" size="sm" className="self-start">
-            Read all reviews
-          </ButtonLink>
-        }
-      />
-      <div className="mt-10 rounded-[var(--radius-lg)] bg-card p-8 text-center">
-        <p className="text-[16px] text-muted">No reviews yet. Be the first to share your experience.</p>
-        <ButtonLink to="/reviews" variant="outline" size="sm" className="mt-4">
-          Write a review
-        </ButtonLink>
+      <SectionHeading align="center" title={<span id="how">HOW IT WORKS</span>} />
+      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        {steps.map((s, i) => (
+          <Reveal key={s.n} delay={(i % 4) * 0.06} className="rounded-[var(--radius-md)] bg-card p-6 shadow-[var(--shadow-card)]">
+            <div className="text-[32px] font-bold text-leaf">{s.n}</div>
+            <h3 className="mt-2 text-[19px] font-semibold">{s.title}</h3>
+            <p className="mt-2 text-[14px] text-muted">{s.body}</p>
+          </Reveal>
+        ))}
       </div>
     </section>
   )
@@ -285,12 +264,12 @@ export function Home() {
   return (
     <>
       <Hero />
-      <Offers />
-      <TopPicks />
-      <Categories />
-      <FlashDeals />
+      <WhatWeBuild />
+      <ExploreDesigns />
       <HowItWorks />
-      <ReviewsStrip />
+      <Pricing />
+      <WhatsAppEnquiry />
     </>
   )
 }
+

@@ -78,7 +78,7 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
     amountMinor = pricing.lifetimePriceMinor ?? 3000000
     setupFeeMinor = 0
   } else {
-    // Monthly: KSh 8,000 initial (5,000 subscription + 3,000 setup)
+    // Monthly: KSh 10,000 initial (5,000 subscription + 5,000 setup)
     amountMinor = pricing.standardPriceMinor + pricing.setupFeeMinor
     setupFeeMinor = pricing.setupFeeMinor
   }

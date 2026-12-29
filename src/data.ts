@@ -3,8 +3,8 @@
 // server against the same numbers the page shows.
 
 export const SITE = {
-  name: 'Forkfast',
-  tagline: 'Fast food, made fresh and delivered hot.',
+  name: 'My Restaurant',
+  tagline: 'We build websites for restaurants. Get your own online ordering system.',
   phone: '+254 700 000 000',
   phoneHref: 'tel:+254700000000',
   email: 'hello@forkfast.example',
@@ -351,12 +351,14 @@ export const categoryById = (id: string) => CATEGORIES.find((c) => c.id === id)
 // Home page
 
 export const HERO = {
-  titleAccent: 'Delicious',
-  title: 'Fast Food Today',
-  body: 'We connect hungry people with food worth waiting for, then make sure nobody waits long. Whether you want a quick bite or a feast for the table, your next meal starts here.',
-  cta: 'Order now',
-  quote: 'The best burger I have had in ages. Super fast delivery too.',
-  customers: '1,500+ happy customers',
+  titleAccent: "LET'S BUILD",
+  title: 'A WEBSITE FOR YOUR RESTAURANT.',
+  body: 'Get a professional restaurant website with an online ordering system designed to help your food business grow online.',
+  cta: 'CREATE MY RESTAURANT WEBSITE',
+  secondaryCta: 'VIEW WEBSITE DEMOS',
+  whatsappCta: 'LET US BUILD IT FOR YOU — WHATSAPP US',
+  quote: 'A professional website made our restaurant look credible and brought in more orders.',
+  customers: 'Trusted by food businesses',
 }
 
 export const PROMOS = {
@@ -468,7 +470,7 @@ export const NAV = [
 ]
 
 export const FOOTER = {
-  blurb: 'Fast food made fresh in Nairobi, delivered hot in about 30 minutes or ready to collect.',
+  blurb: 'My Restaurant builds professional websites with online ordering systems for restaurants and food businesses.',
   columns: [
     { title: 'Order', links: [{ to: '/menu', label: 'Full menu' }, { to: '/offers', label: 'Offers and codes' }, { to: '/orders', label: 'Track an order' }] },
     { title: 'Forkfast', links: [{ to: '/about', label: 'About us' }, { to: '/reviews', label: 'Reviews' }, { to: '/about#contact', label: 'Contact' }] },

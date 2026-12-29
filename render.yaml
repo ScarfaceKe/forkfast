@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: forkfast-whatsapp-baileys
+    runtime: node
+    rootDir: services/whatsapp
+    buildCommand: npm install && npm run build
+    startCommand: node dist/index.js
+    envVars:
+      - key: FORKFAST_BASE_URL
+        value: https://food-ordering.briantom106.workers.dev
+      - key: PORT
+        value: 10000
+      - key: WHATSAPP_SERVICE_SECRET
+        sync: false
+      - key: AUTH_ENCRYPTION_KEY
+        sync: false
+      - key: AUTH_DB_PATH
+        value: /tmp/auth.db
+      - key: LOG_LEVEL
+        value: info

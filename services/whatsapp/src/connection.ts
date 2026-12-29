@@ -48,6 +48,12 @@ export class ConnectionManager {
   private onInbound: (msg: WAMessage) => Promise<void>
   private onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>
 
+  // Pairing state guards
+  private pairingInProgress = false
+  private lastPairingAttemptAt = 0
+  private pairingReadyResolve: (() => void) | null = null
+  private pairingReadyPromise: Promise<void> | null = null
+
   constructor(config: ServiceConfig, client: ForkfastClient, push: (path: string, body: unknown) => Promise<void>, onInbound: (msg: WAMessage) => Promise<void>, onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>) {
     this.config = config
     this.client = client
@@ -69,14 +75,16 @@ export class ConnectionManager {
       auth: { creds: this.auth.state.creds, keys: makeCacheableSignalKeyStore(this.auth.state.keys, this.logger) },
       logger: this.logger,
       printQRInTerminal: false,
-      browser: ['Forkfast', 'Chrome', '1.0.0'],
+      browser: ['Chrome', 'Chrome', '1.0.0'],
     })
 
     this.sock.ev.on('creds.update', () => { this.auth?.saveCreds().catch((e) => this.logger.error(e)) })
 
     this.sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
-      if (qr && !this.state.pairingCode) {
+
+      // Only show QR when not actively pairing via phone number
+      if (qr && !this.pairingInProgress && !this.state.pairingCode) {
         try {
           this.state.qrCode = await QRCode.toDataURL(qr)
         } catch {
@@ -86,6 +94,13 @@ export class ConnectionManager {
         this.state.status = 'qr_required'
         await this.pushState()
       }
+
+      // Signal that socket is ready for pairing code request
+      if (qr && this.pairingReadyResolve) {
+        this.pairingReadyResolve()
+        this.pairingReadyResolve = null
+      }
+
       if (connection === 'open') {
         this.state.status = 'connected'
         this.state.qrCode = null
@@ -98,6 +113,7 @@ export class ConnectionManager {
         const user = this.sock?.user
         this.state.phoneNumber = user?.id?.split(':')[0] ?? null
         this.state.displayName = user?.name ?? null
+        this.pairingInProgress = false
         await this.pushState()
       }
       if (connection === 'connecting') {
@@ -109,6 +125,17 @@ export class ConnectionManager {
         const loggedOut = statusCode === DisconnectReason.loggedOut
         const replaced = statusCode === DisconnectReason.connectionReplaced
         const restartRequired = statusCode === DisconnectReason.restartRequired
+
+        // Handle "QR refs attempts ended" - clear auth and restart fresh
+        const errorMsg = lastDisconnect?.error?.message ?? ''
+        if (errorMsg.includes('QR refs attempts ended') || errorMsg.includes('rate-overlimit')) {
+          this.logger.warn('QR refs exhausted or rate-limited; clearing auth state.')
+          try { await this.auth?.clear() } catch {}
+          this.state.lastError = errorMsg.includes('rate-overlimit')
+            ? 'WhatsApp rate-limited pairing requests. Please wait 30 minutes and try again.'
+            : 'QR attempts exhausted. Auth cleared; please retry.'
+        }
+
         if (loggedOut) {
           this.state.status = 'logged_out'
           this.auth?.clear().catch(() => {})
@@ -124,6 +151,23 @@ export class ConnectionManager {
           await this.stop()
           return
         }
+
+        // Don't auto-reconnect during active pairing attempt
+        if (this.pairingInProgress) {
+          this.state.status = 'disconnected'
+          this.state.lastError = this.state.lastError ?? 'Disconnected during pairing.'
+          await this.pushState()
+          return
+        }
+
+        if (restartRequired) {
+          this.state.status = 'reconnecting'
+          this.state.reconnectAttempts += 1
+          await this.pushState()
+          setTimeout(() => { this.sock = null; this.start().catch((e) => this.logger.error(e)) }, 1000)
+          return
+        }
+
         this.state.status = 'reconnecting'
         this.state.reconnectAttempts += 1
         this.state.lastError = lastDisconnect?.error?.message ?? 'Disconnected.'
@@ -138,7 +182,6 @@ export class ConnectionManager {
       if (type !== 'notify' && type !== 'append') return
       for (const m of messages) {
         if (m.key.fromMe) {
-          // outbound status will be handled by messages.update; ignore here
           continue
         }
         try { await this.onInbound(m) } catch (e) { this.logger.error(e) }
@@ -159,7 +202,6 @@ export class ConnectionManager {
 
     this.sock.ev.on('message-receipt.update', async (updates) => {
       for (const u of updates) {
-        // best effort: mark read
         if (u.key?.id) {
           try { await this.onStatusUpdate(u.key.id, 'read', new Date().toISOString()) } catch {}
         }
@@ -182,6 +224,7 @@ export class ConnectionManager {
       this.sock = null
     }
     await this.auth?.clear().catch(() => {})
+    this.pairingInProgress = false
     this.state = { status: 'not_connected', phoneNumber: null, displayName: null, qrCode: null, qrExpiresAt: null, pairingCode: null, pairingCodeExpiresAt: null, reconnectAttempts: 0, lastError: null, lastConnectedAt: null }
     await this.pushState()
   }
@@ -196,25 +239,76 @@ export class ConnectionManager {
   async requestPairingCode(phoneNumber: string): Promise<string> {
     const digits = phoneNumber.replace(/[^0-9]/g, '')
     if (!digits) throw new Error('A valid phone number is required.')
-    // Normalise local Kenyan format (07XX/01XX) to international (254...).
     const normalised = digits.startsWith('0') ? '254' + digits.slice(1) : digits
-    // Clear any stale QR code so the UI shows only the pairing code.
+
+    // Rate-limit guard: don't allow more than one attempt per 60 seconds
+    const now = Date.now()
+    if (now - this.lastPairingAttemptAt < 60_000) {
+      const waitSec = Math.ceil((60_000 - (now - this.lastPairingAttemptAt)) / 1000)
+      throw new Error(`Please wait ${waitSec} seconds before requesting a new pairing code.`)
+    }
+    this.lastPairingAttemptAt = now
+
+    // Clear any stale QR code and pairing code
     this.state.qrCode = null
     this.state.qrExpiresAt = null
     this.state.pairingCode = null
     this.state.pairingCodeExpiresAt = null
-    if (!this.sock) await this.start()
-    // Give the socket a moment to initialise.
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    if (!this.sock) throw new Error('Socket not available.')
-    const code = await this.sock.requestPairingCode(normalised)
-    this.state.pairingCode = code
-    this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
-    this.state.qrCode = null
-    this.state.qrExpiresAt = null
-    this.state.status = 'qr_required'
-    await this.pushState()
-    return code
+    this.pairingInProgress = true
+
+    try {
+      // Clear auth state for a fresh start
+      if (this.auth) {
+        try { await this.auth.clear() } catch {}
+      }
+
+      // Stop any existing socket
+      if (this.sock) {
+        try { this.sock.end(undefined) } catch {}
+        this.sock = null
+      }
+
+      // Start fresh
+      await this.start()
+
+      // Wait for the socket to be ready (QR code generated = auth-waiting state)
+      // or timeout after 15 seconds
+      await new Promise<void>((resolve) => {
+        this.pairingReadyResolve = resolve
+        setTimeout(() => {
+          if (this.pairingReadyResolve === resolve) {
+            this.pairingReadyResolve = null
+            resolve()
+          }
+        }, 15_000)
+      })
+
+      if (!this.sock) throw new Error('Socket not available after start.')
+
+      const sock = this.sock as WASocket
+      const code = await sock.requestPairingCode(normalised)
+      this.state.pairingCode = code
+      this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
+      this.state.qrCode = null
+      this.state.qrExpiresAt = null
+      this.state.status = 'qr_required'
+      await this.pushState()
+      return code
+    } catch (e: any) {
+      this.pairingInProgress = false
+      const msg = e?.message ?? String(e)
+      if (msg.includes('rate-overlimit')) {
+        this.state.lastError = 'WhatsApp rate-limited pairing requests. Please wait 30-60 minutes before trying again.'
+      } else if (msg.includes('not-authorized') || msg.includes('bad-request')) {
+        this.state.lastError = 'Phone number not accepted by WhatsApp. Check the number format and try again.'
+      } else {
+        this.state.lastError = `Pairing code request failed: ${msg}`
+      }
+      this.state.pairingCode = null
+      this.state.pairingCodeExpiresAt = null
+      await this.pushState()
+      throw new Error(this.state.lastError)
+    }
   }
 
   async send(toJid: string, text: string): Promise<{ providerMessageId: string }> {
@@ -246,7 +340,6 @@ export class ConnectionManager {
 }
 
 function mapStatus(s: number): string | null {
-  // WAMessageStatus: SERVER_ACK=2, DELIVERY_ACK=3, READ=4, PLAYED=5
   if (s === 2) return 'sent'
   if (s === 3) return 'delivered'
   if (s === 4 || s === 5) return 'read'

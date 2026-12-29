@@ -1,6 +1,8 @@
 // Thin client for the admin API. Sessions are cookies handled by the browser;
 // nothing is stored in localStorage and no token is ever read by JavaScript.
 
+import { playError, playSaveComplete, playWarning, sound } from '../../lib/sound'
+
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure
 
 export interface ApiFailure {
@@ -43,31 +45,52 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
 export const adminGet = <T>(path: string) => apiFetch<T>(path)
 
-export const adminPost = <T>(path: string, body?: unknown) =>
-  apiFetch<T>(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
+/** Play a gentle result sound after an administrator mutation. */
+function withFeedback<T>(promise: Promise<ApiResult<T>>): Promise<ApiResult<T>> {
+  return promise.then((result) => {
+    try {
+      sound.setContext('admin')
+      if (result.ok) playSaveComplete()
+      else if (result.status === 0 || result.status >= 500) playError()
+      else playWarning()
+    } catch {
+      // Sound must never affect the API result.
+    }
+    return result
   })
+}
+
+export const adminPost = <T>(path: string, body?: unknown) =>
+  withFeedback(
+    apiFetch<T>(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    }),
+  )
 
 export const adminPut = <T>(path: string, body?: unknown) =>
-  apiFetch<T>(path, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  })
+  withFeedback(
+    apiFetch<T>(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    }),
+  )
 
 export const adminPatch = <T>(path: string, body?: unknown) =>
-  apiFetch<T>(path, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  })
+  withFeedback(
+    apiFetch<T>(path, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    }),
+  )
 
-export const adminDelete = <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' })
+export const adminDelete = <T>(path: string) => withFeedback(apiFetch<T>(path, { method: 'DELETE' }))
 
 /** Multipart upload; the browser sets the boundary header itself. */
-export const adminUpload = <T>(path: string, form: FormData) => apiFetch<T>(path, { method: 'POST', body: form })
+export const adminUpload = <T>(path: string, form: FormData) => withFeedback(apiFetch<T>(path, { method: 'POST', body: form }))
 
 export function formatDateTime(iso: string | null | undefined, timeZone: string): string {
   if (!iso) return '—'

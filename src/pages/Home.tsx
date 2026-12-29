@@ -7,6 +7,7 @@ import { AvatarStack, Reveal, SectionHeading } from '../components/Display'
 import { HERO } from '../data'
 import { DEMO_HERO_PHOTOS } from '../shared/demo'
 import { cx, useDocumentTitle } from '../lib/hooks'
+import { playNavigation, playWebsiteEnquiry } from '../lib/sound'
 
 const ease = [0.22, 1, 0.36, 1] as const
 
@@ -67,7 +68,7 @@ function Hero() {
             <ButtonLink to="/#pricing" variant="outline-light" size="lg" className="group">
               VIEW PRICING
             </ButtonLink>
-            <ButtonLink to="https://wa.me/254740413458" variant="outline-light" size="lg" className="group">
+            <ButtonLink to="https://wa.me/254740413458" variant="outline-light" size="lg" className="group" onClick={() => playWebsiteEnquiry()}>
               {HERO.whatsappCta}
             </ButtonLink>
           </motion.div>
@@ -143,7 +144,7 @@ function ExploreDesigns() {
               <p className="mt-1 text-[13px] font-medium text-leaf">{d.category}</p>
               <p className="mt-2 text-[14px] text-muted">{d.description}</p>
               <div className="mt-4">
-                <ButtonLink to={`/demo/category/${d.key}`} variant="sun" size="sm">View Demo</ButtonLink>
+                <ButtonLink to={`/demo/category/${d.key}`} variant="sun" size="sm" onClick={() => playNavigation()}>View Demo</ButtonLink>
               </div>
             </div>
           </Reveal>
@@ -178,7 +179,7 @@ function WhatsAppEnquiry() {
         <h2 id="enquiry" className="text-[clamp(1.9rem,1.2rem+1.8vw,2.6rem)] font-semibold">LIKE WHAT YOU SEE? LET'S BUILD ONE FOR YOUR BUSINESS!</h2>
         <p className="mt-4 max-w-[640px] text-[16px] leading-relaxed text-on-forest-muted">Whether you own a restaurant, burger shop, pizza business, café, bakery or any other food business, My Restaurant can build a professional website with an online ordering system tailored to your business.</p>
         <div className="mt-6">
-          <a href={waLink(number, message)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET MY RESTAURANT WEBSITE</a>
+          <a href={waLink(number, message)} target="_blank" rel="noreferrer" onClick={() => playWebsiteEnquiry()} className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET MY RESTAURANT WEBSITE</a>
         </div>
       </div>
     </section>
@@ -210,7 +211,7 @@ function Pricing() {
             <li>Basic technical support and maintenance while the subscription is active</li>
           </ul>
           <div className="mt-6">
-            <a href={waLink(number, monthlyMsg)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
+            <a href={waLink(number, monthlyMsg)} target="_blank" rel="noreferrer" onClick={() => playWebsiteEnquiry()} className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
           </div>
         </div>
         <div className="rounded-[var(--radius-md)] bg-card p-8 shadow-[var(--shadow-card)]">
@@ -228,7 +229,7 @@ function Pricing() {
           </ul>
           <p className="mt-4 text-[14px] text-muted">Lifetime means no recurring My Restaurant subscription. It does not mean free lifetime hosting, domain renewals or third-party services. Staff-assisted maintenance requests cost KSh 500 per approved request. Major redesigns, new features and custom integrations are separately quoted. Any third-party or domain-related costs are disclosed transparently.</p>
           <div className="mt-6">
-            <a href={waLink(number, lifetimeMsg)} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
+            <a href={waLink(number, lifetimeMsg)} target="_blank" rel="noreferrer" onClick={() => playWebsiteEnquiry()} className="inline-flex min-h-12 items-center justify-center rounded-full bg-sun px-6 py-3 font-semibold text-ink">GET STARTED</a>
           </div>
         </div>
       </div>

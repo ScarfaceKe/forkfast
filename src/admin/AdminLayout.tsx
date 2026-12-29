@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 
 import type { SessionResponse } from '../shared/sales-api'
+import { SoundSettings } from '../components/SoundSettings'
 import { cx } from '../lib/hooks'
 import { ADMIN_NAV, labelFor } from './nav'
 
@@ -123,7 +124,8 @@ export function AdminLayout({ session, children }: { session: SessionResponse; c
             <Menu className="size-5" aria-hidden />
           </button>
           <p className="text-[14px] font-semibold text-zinc-800">{title}</p>
-          <div className="ml-auto flex items-center gap-3 text-[12px] text-zinc-500">
+          <div className="ml-auto flex items-center gap-2 text-[12px] text-zinc-500">
+            <SoundSettings context="admin" tone="light" />
             <span className="hidden sm:inline">
               {session.system.timezone} · {session.system.currency}
             </span>

@@ -8,6 +8,7 @@ import { ChoiceGroup, Field, FormMessage, Input, Select, Textarea } from '../com
 import { CartLineRow, FreeDeliveryMeter, PageHeader } from '../components/Layout'
 import { SITE } from '../data'
 import { postJson, useDocumentTitle } from '../lib/hooks'
+import { playError, playOrderPlaced, playSelection, playWarning } from '../lib/sound'
 import { describeOptions, useStore, type Order } from '../lib/store'
 import { money, quote, type Method, type Quote } from '../shared/pricing'
 import { SLOTS, TIPS, validateCard, validateOrder, type FieldErrors, type Payment } from '../shared/validation'
@@ -77,10 +78,14 @@ export function Checkout() {
     setPromoState({ loading: true })
     const res = await postJson<{ code: string }>('/api/promo', { code: promoInput, lines, method })
     if (res.ok) {
+      playSelection()
       setPromo(res.data.code)
       setPromoInput('')
       setPromoState({})
-    } else setPromoState({ error: res.fieldErrors?.code ?? res.fieldErrors?.lines ?? res.error })
+    } else {
+      playWarning()
+      setPromoState({ error: res.fieldErrors?.code ?? res.fieldErrors?.lines ?? res.error })
+    }
   }
 
   const submit = async (e: FormEvent) => {
@@ -89,6 +94,7 @@ export function Checkout() {
     const body = { ...d, method, slot, payment, tip: method === 'delivery' ? tip : 0, lines, promo: promoLapsed ? undefined : promo }
     const local = { ...validateOrder(body), ...(payment === 'card' ? validateCard(card) : {}) }
     if (Object.keys(local).length) {
+      playWarning()
       setErrors(local)
       setFormError('Please check the highlighted fields.')
       window.setTimeout(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 30)
@@ -99,6 +105,7 @@ export function Checkout() {
     const res = await postJson<{ reference: string; quote: Order['quote'] }>('/api/orders', body)
     setSubmitting(false)
     if (!res.ok) {
+      playError()
       setErrors(res.fieldErrors ?? {})
       setFormError(res.error)
       return
@@ -120,6 +127,7 @@ export function Checkout() {
       lines: items.map((i) => ({ slug: i.slug, name: i.dish.name, quantity: i.quantity, unit: i.unit, options: describeOptions(i.dish, i.size, i.extras) })),
       quote: res.data.quote,
     })
+    playOrderPlaced()
     clear()
     navigate(`/orders/${res.data.reference}?placed=1`)
   }

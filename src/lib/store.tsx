@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { bySlug, type Dish } from '../data'
 import { unitPrice, type Method, type Quote } from '../shared/pricing'
+import { playAddToCart, playClearCart, playOpenCart, playQtyDown, playQtyUp, playRemoveFromCart } from './sound'
 
 // Cart, saved dishes and past orders, all kept in this browser's localStorage.
 
@@ -97,8 +98,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>(() => load<CartLine[]>(KEYS.cart, []).filter((l) => bySlug(l.slug)))
   const [saved, setSaved] = useState<string[]>(() => load<string[]>(KEYS.saved, []))
   const [orders, setOrders] = useState<Order[]>(() => load<Order[]>(KEYS.orders, []))
-  const [cartOpen, setCartOpen] = useState(false)
+  const [cartOpen, setCartOpenState] = useState(false)
   const [lastAdded, setLastAdded] = useState(0)
+  const setCartOpen = useCallback((open: boolean) => {
+    if (open) playOpenCart()
+    setCartOpenState(open)
+  }, [])
 
   useEffect(() => save(KEYS.cart, lines), [lines])
   useEffect(() => save(KEYS.saved, saved), [saved])
@@ -115,14 +120,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return [...prev, { id, slug: dish.slug, size, extras, notes: opts.notes?.trim() || undefined, quantity }]
     })
     setLastAdded(Date.now())
-    if (opts.open) setCartOpen(true)
+    if (opts.open) playOpenCart()
+    else playAddToCart()
+    if (opts.open) setCartOpenState(true)
   }, [])
 
   const setQuantity = useCallback((id: string, quantity: number) => {
-    setLines((prev) => (quantity <= 0 ? prev.filter((l) => l.id !== id) : prev.map((l) => (l.id === id ? { ...l, quantity: Math.min(20, quantity) } : l))))
+    setLines((prev) => {
+      const hit = prev.find((l) => l.id === id)
+      if (!hit) return prev
+      if (quantity <= 0) playRemoveFromCart()
+      else if (quantity > hit.quantity) playQtyUp()
+      else if (quantity < hit.quantity) playQtyDown()
+      return quantity <= 0 ? prev.filter((l) => l.id !== id) : prev.map((l) => (l.id === id ? { ...l, quantity: Math.min(20, quantity) } : l))
+    })
   }, [])
-  const remove = useCallback((id: string) => setLines((prev) => prev.filter((l) => l.id !== id)), [])
-  const clear = useCallback(() => setLines([]), [])
+  const remove = useCallback((id: string) => {
+    playRemoveFromCart()
+    setLines((prev) => prev.filter((l) => l.id !== id))
+  }, [])
+  const clear = useCallback(() => {
+    playClearCart()
+    setLines([])
+  }, [])
   const toggleSaved = useCallback((slug: string) => setSaved((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug])), [])
   const addOrder = useCallback((order: Order) => setOrders((prev) => [order, ...prev].slice(0, 30)), [])
   const markReviewed = useCallback((reference: string) => setOrders((prev) => prev.map((o) => (o.reference === reference ? { ...o, review: true } : o))), [])

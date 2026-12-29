@@ -9,6 +9,7 @@ import { CheckRow, ChoiceGroup, Field, Textarea } from '../components/Form'
 import { useToast } from '../components/Overlay'
 import { DIET_LABELS, MENU, bySlug, categoryById } from '../data'
 import { useDocumentTitle } from '../lib/hooks'
+import { playCustomisationComplete, playSelection } from '../lib/sound'
 import { useStore } from '../lib/store'
 import { dealFor, money, unitPrice } from '../shared/pricing'
 import { NotFound } from './NotFound'
@@ -41,6 +42,7 @@ export function DishPage() {
 
   const submit = () => {
     if (notesError) return
+    if ((dish.extras && extras.length > 0) || (dish.sizes && dish.sizes.length > 1)) playCustomisationComplete()
     add(dish, { size, extras, notes, quantity: qty })
     toast(
       <>
@@ -110,7 +112,10 @@ export function DishPage() {
               <ChoiceGroup
                 legend="Choose a size"
                 value={size}
-                onChange={setSize}
+                onChange={(v) => {
+                  playSelection()
+                  setSize(v)
+                }}
                 columns={dish.sizes.length === 3 ? 3 : 2}
                 options={dish.sizes.map((s) => ({ value: s.id, label: s.label, detail: s.price ? `+${money(s.price)}` : 'Included' }))}
               />
@@ -123,7 +128,10 @@ export function DishPage() {
                     <CheckRow
                       key={e.id}
                       checked={extras.includes(e.id)}
-                      onChange={(on) => setExtras((prev) => (on ? [...prev, e.id] : prev.filter((x) => x !== e.id)))}
+                      onChange={(on) => {
+                        playSelection()
+                        setExtras((prev) => (on ? [...prev, e.id] : prev.filter((x) => x !== e.id)))
+                      }}
                       label={e.label}
                       aside={`+${money(e.price)}`}
                     />

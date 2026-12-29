@@ -11,6 +11,7 @@ import { Button, ButtonLink, IconButton } from './Button'
 import { EmptyState, Logo, Photo, QtyStepper } from './Display'
 import { Input } from './Form'
 import { Drawer } from './Overlay'
+import { SoundSettings } from './SoundSettings'
 
 // ---------------------------------------------------------------------------
 // Nav
@@ -58,7 +59,8 @@ export function Nav() {
             </NavLink>
           ))}
         </nav>
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-1 sm:gap-3">
+          <SoundSettings context="customer" tone="dark" />
           <button
             type="button"
             onClick={() => setCartOpen(true)}

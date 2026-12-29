@@ -185,7 +185,8 @@ app.get('/preview/:leadId', async (c) => {
   const lead = await db.prepare('SELECT business_name, category, town FROM leads WHERE id = ?').bind(c.req.param('leadId')).first<{ business_name: string; category: string | null; town: string | null }>()
   if (!lead) return c.text('Preview not found.', 404)
   const safe = (value: string) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(lead.business_name)} - Forkfast preview</title></head><body style="font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px"><h1>${safe(lead.business_name)}</h1><p>${safe(lead.category ?? 'Food business')} in ${safe(lead.town ?? 'Kenya')}</p><p>This is a preview concept of an online ordering website built for ${safe(lead.business_name)}. Customers could browse the menu and place orders online.</p></body></html>`
+  const origin = new URL(c.req.url).origin
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(lead.business_name)} - Forkfast preview</title><meta property="og:title" content="${safe(lead.business_name)}"><meta property="og:description" content="Preview ordering website for ${safe(lead.business_name)}"><meta property="og:image" content="${origin}/favicon.svg"><meta property="og:type" content="website"><meta property="og:url" content="${origin}/preview/${c.req.param('leadId')}"></head><body style="font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px"><h1>${safe(lead.business_name)}</h1><p>${safe(lead.category ?? 'Food business')} in ${safe(lead.town ?? 'Kenya')}</p><p>This is a preview concept of an online ordering website built for ${safe(lead.business_name)}. Customers could browse the menu and place orders online.</p></body></html>`
   return c.html(html)
 })
 
@@ -196,6 +197,7 @@ app.get('/demo/:previewId', async (c) => {
   if (!row) return c.text('Preview not found.', 404)
   let content: SiteContent = {}
   try { content = JSON.parse(row.content) } catch {}
+  const origin = new URL(c.req.url).origin
   return c.html(renderSitePage({
     mode: 'preview',
     businessName: row.business_name,
@@ -203,10 +205,11 @@ app.get('/demo/:previewId', async (c) => {
     content,
     themeKey: row.theme,
     previewId: c.req.param('previewId'),
+    origin,
   }))
 })
 
-async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
+async function liveSiteHtml(db: D1Database, site: LiveSite, origin = ''): Promise<string> {
   await ensureMenuSeeded(db, site.websiteId)
   const [menu, settings] = await Promise.all([menuForPublic(db, site.websiteId), getOrderSettings(db, site.websiteId)])
   return renderSitePage({
@@ -226,6 +229,7 @@ async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
       extras: item.extras,
     })),
     orderSettings: settings,
+    origin,
   })
 }
 
@@ -237,7 +241,7 @@ app.get('/site/:ref', async (c) => {
   if (!db) return c.text('Website unavailable.', 503)
   const site = await findLiveSiteByRef(db, c.req.param('ref'))
   if (!site) return c.text('Website not found or not live yet.', 404)
-  return c.html(await liveSiteHtml(db, site))
+  return c.html(await liveSiteHtml(db, site, new URL(c.req.url).origin))
 })
 
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
@@ -258,7 +262,7 @@ app.all('*', async (c) => {
     if (host && !isLocal && host !== appHost && !isAsset) {
       try {
         const site = await findLiveSiteForHost(c.env.DB, host)
-        if (site) return c.html(await liveSiteHtml(c.env.DB, site))
+        if (site) return c.html(await liveSiteHtml(c.env.DB, site, new URL(c.req.url).origin))
       } catch {
         // A missing or not-yet-migrated database must not block static assets.
       }

@@ -49,6 +49,7 @@ export interface SitePageOptions {
   themeKey?: string | null
   previewId?: string
   orderRef?: string
+  origin?: string
   menu?: SiteMenuItem[]
   orderSettings?: SiteOrderSettings
 }
@@ -208,6 +209,9 @@ export function renderSitePage(options: SitePageOptions): string {
   const heroPhoto = (typeof content.heroImage === 'string' && content.heroImage.trim())
     ? content.heroImage
     : (DEMO_HERO_PHOTOS[category as keyof typeof DEMO_HERO_PHOTOS] ?? DEMO_HERO_PHOTOS.restaurant)
+  const origin = (options.origin ?? '').replace(/\/+$/, '')
+  const ogImage = heroPhoto.startsWith('http') ? heroPhoto : (origin ? `${origin}${heroPhoto.startsWith('/') ? '' : '/'}${heroPhoto}` : heroPhoto)
+  const ogDescription = escapeHtml((content.tagline ?? '').trim() || `Order from ${businessName} online.`)
   const products = Array.isArray(content.products) ? content.products : []
   const productsHtml = productListHtml(category, products)
   const previewId = options.previewId ?? ''
@@ -366,6 +370,7 @@ document.getElementById('buyBtn').addEventListener('click',async()=>{const statu
     : `<title>${safeName}</title>`
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${tabTitle}<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="${theme.primary}">
+<meta property="og:title" content="${safeName}"><meta property="og:description" content="${ogDescription}"><meta property="og:image" content="${escapeHtml(ogImage)}"><meta property="og:type" content="website"><meta property="og:url" content="${escapeHtml(origin || '')}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${escapeHtml(ogImage)}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--forest:${palette.forest};--forest-2:${palette.forest2};--leaf:${palette.leaf};--leaf-2:${palette.leaf2};--sun:${palette.sun};--sun-2:${palette.sun2};--lime:${palette.lime};--lime-soft:${palette.limeSoft};--card:#f4f4f1;--card-2:#ebebe6;--line:#e4e5df;--line-strong:#cfd1c8;--ink:#121813;--muted:#535b55;--on-forest-muted:rgba(255,255,255,.78)}

@@ -14,3 +14,5 @@ dist
 secrets.env
 .wa_url
 .wa_secret
+services/whatsapp/data/
+tmpsecrets/

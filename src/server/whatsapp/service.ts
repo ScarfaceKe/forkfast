@@ -442,7 +442,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
   const settings = await repo.getAutomationSettings(db)
   const lead = await getLead(db, leadId)
   const previewUrl = await previewUrlForLead(env, db, leadId)
-  const candidates = generateReplyCandidates({
+  const candidates = await generateReplyCandidatesWithAi(env, db, {
     inboundText: input.body ?? '',
     history: await repo.messagesForConversation(db, conversation.id),
     leadName: lead?.businessName ?? '',

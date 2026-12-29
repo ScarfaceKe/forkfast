@@ -82,7 +82,7 @@ export async function storeAttachment(
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
 
   const count = await first<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM lead_attachments WHERE lead_id = ?', leadId)
-  if ((count?.n ?? 0) >= 100) throw new ApiError(409, 'attachment_limit', 'This lead already has 100 attachments.')
+  if ((count?.n ?? 0) >= 500) throw new ApiError(409, 'attachment_limit', 'This lead already has 500 attachments.')
 
   const id = newId()
   const storageKey = `leads/${leadId}/${id}${sniffed.extension}`

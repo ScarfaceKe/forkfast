@@ -21,6 +21,7 @@ import {
 import { Badge, Button, Card, Notice, PageHeader, Skeleton } from '../components/ui'
 import { AttachmentManager } from '../components/AttachmentManager'
 import { ResearchPanel } from '../components/ResearchPanel'
+import { LeadIntelligenceView } from '../components/LeadIntelligence'
 import { adminGet, adminPost, formatDateTime, relativeTime } from '../lib/api'
 
 const inputClass =
@@ -335,6 +336,19 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
       </div>
 
       <ResearchPanel lead={lead} canWrite={canWrite} />
+
+      <div className="space-y-3 border-t border-zinc-200 pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-[17px] font-semibold text-zinc-900">Screenshots, contacts, website audit &amp; sales automation</h2>
+            <p className="mt-0.5 text-[13px] text-zinc-500">Add screenshots, review extracted phone numbers and independent branch leads, inspect the saved website audit, preview link and WhatsApp conversation history.</p>
+          </div>
+          <Link to={`/admin/leads/${lead.id}/intelligence`} className="inline-flex h-9 items-center rounded-lg border border-zinc-300 bg-white px-3 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">
+            Open full intelligence page
+          </Link>
+        </div>
+        <LeadIntelligenceView leadId={lead.id} canWrite={canWrite} compact />
+      </div>
 
       <Card
         title="Communication permission"

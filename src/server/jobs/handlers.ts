@@ -7,6 +7,7 @@ import type { Env } from '../env'
 import { advanceBatch } from '../research/batch'
 import { runResearchJob } from '../research/engine'
 import { runScheduler } from '../intelligence/scheduler'
+import { prepareLeadSales, processScreenshot } from '../intelligence/screenshot-service'
 import { claimJobs, completeJob, failJob, jobPayload, type JobRow } from './queue'
 
 export interface JobContext {
@@ -38,6 +39,23 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
    * due research for intake leads, and schedules its own next wake-up.
    */
   'intelligence.scheduler': async ({ env, db }) => runScheduler(env, db),
+
+  /** Reads one stored screenshot with vision, links its contacts and queues sales preparation. */
+  'lead.screenshot.process': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const screenshotId = typeof payload.screenshotId === 'string' ? payload.screenshotId : ''
+    if (!screenshotId) throw new Error('lead.screenshot.process is missing its screenshotId payload.')
+    return processScreenshot(env, db, screenshotId)
+  },
+
+  /** Audits the website, builds the personalised preview and prepares permitted WhatsApp contact for one lead. */
+  'lead.sales.prepare': async ({ env, db, job }) => {
+    const payload = jobPayload(job)
+    const leadId = typeof payload.leadId === 'string' ? payload.leadId : ''
+    if (!leadId) throw new Error('lead.sales.prepare is missing its leadId payload.')
+    const screenshotId = typeof payload.screenshotId === 'string' ? payload.screenshotId : null
+    return prepareLeadSales(env, db, leadId, screenshotId)
+  },
 
   /**
    * One step of an optional batch: queue at most one research request, after
@@ -200,7 +218,7 @@ export async function runDueJobs(
         options.handlerTimeoutMs ??
         (job.type === 'research.run'
           ? 120_000
-          : job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
+          : job.type === 'lead.screenshot.process' || job.type === 'lead.sales.prepare' || job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
             ? 60_000
             : 20_000)
       const result = await withTimeout(handler({ job, env, db }), timeout)

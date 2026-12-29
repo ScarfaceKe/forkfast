@@ -22,6 +22,8 @@ export interface Env {
   AI_PROVIDER?: string
   /** Model override for the configured provider. */
   AI_MODEL?: string
+  /** Optional vision model override for screenshot OCR and image understanding. */
+  AI_VISION_MODEL?: string
   /** OpenAI API key. Presence enables the openai engine; never exposed. */
   OPENAI_API_KEY?: string
   /** Optional pricing inputs for cost estimates, USD per million tokens. */

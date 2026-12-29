@@ -2026,4 +2026,119 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // Prompt 23: screenshot intelligence, multiple independent contacts, branch
+  // recognition, website audits and personalised sales preparation. Existing
+  // leads, channels, WhatsApp and preview tables stay in place and are reused.
+  {
+    version: 27,
+    name: 'screenshot_intelligence_and_website_audits',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS lead_brands (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `ALTER TABLE leads ADD COLUMN parent_brand_id TEXT REFERENCES lead_brands (id) ON DELETE SET NULL`,
+      `ALTER TABLE leads ADD COLUMN primary_phone TEXT`,
+      `ALTER TABLE leads ADD COLUMN origin_screenshot_id TEXT`,
+      `ALTER TABLE leads ADD COLUMN location_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (location_confirmed IN (0, 1))`,
+      `ALTER TABLE leads ADD COLUMN is_staging INTEGER NOT NULL DEFAULT 0 CHECK (is_staging IN (0, 1))`,
+      `CREATE INDEX IF NOT EXISTS leads_parent_brand ON leads (parent_brand_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS leads_primary_phone_unique ON leads (primary_phone) WHERE primary_phone IS NOT NULL AND archived_at IS NULL`,
+
+      `CREATE TABLE IF NOT EXISTS lead_screenshots (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT NOT NULL REFERENCES leads (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL UNIQUE REFERENCES lead_attachments (id) ON DELETE CASCADE,
+        source TEXT NOT NULL CHECK (source IN ('tiktok', 'instagram', 'facebook', 'google_maps', 'website', 'directory', 'other')),
+        source_url TEXT,
+        original_filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'queued', 'processing', 'completed', 'completed_with_warnings', 'failed', 'retry_required')),
+        extraction_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(extraction_json)),
+        verification_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(verification_json)),
+        unclear_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(unclear_json)),
+        evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json)),
+        field_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(field_sources_json)),
+        error TEXT,
+        uploaded_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        processed_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS lead_screenshots_lead ON lead_screenshots (lead_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS lead_screenshots_status ON lead_screenshots (status, updated_at)`,
+
+      `CREATE TABLE IF NOT EXISTS lead_screenshot_contacts (
+        screenshot_id TEXT NOT NULL REFERENCES lead_screenshots (id) ON DELETE CASCADE,
+        lead_id TEXT NOT NULL REFERENCES leads (id) ON DELETE CASCADE,
+        phone TEXT NOT NULL,
+        contact_name TEXT,
+        branch TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (screenshot_id, lead_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS lead_screenshot_contacts_lead ON lead_screenshot_contacts (lead_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS lead_screenshot_contacts_phone ON lead_screenshot_contacts (phone)`,
+
+      `CREATE TABLE IF NOT EXISTS website_audits (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT NOT NULL REFERENCES leads (id) ON DELETE CASCADE,
+        requested_url TEXT,
+        final_url TEXT,
+        inspection_date TEXT NOT NULL,
+        classification TEXT NOT NULL CHECK (classification IN ('no_website_discovered', 'outdated_website', 'mobile_usability_problems', 'lacks_online_ordering', 'difficult_ordering_experience', 'incomplete_business_information', 'reasonably_good', 'strong_online_ordering', 'could_not_be_inspected')),
+        pages_inspected TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(pages_inspected)),
+        strengths TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(strengths)),
+        weaknesses TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(weaknesses)),
+        missing_features TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(missing_features)),
+        ordering_assessment TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(ordering_assessment)),
+        mobile_assessment TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(mobile_assessment)),
+        design_assessment TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(design_assessment)),
+        business_info_assessment TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(business_info_assessment)),
+        technical_observations TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(technical_observations)),
+        recommended_improvements TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(recommended_improvements)),
+        evidence_urls TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_urls)),
+        limitations TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(limitations)),
+        http_status INTEGER,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS website_audits_lead ON website_audits (lead_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS website_audits_classification ON website_audits (classification, created_at DESC)`,
+
+      `CREATE TABLE IF NOT EXISTS lead_sales_intelligence (
+        lead_id TEXT PRIMARY KEY REFERENCES leads (id) ON DELETE CASCADE,
+        parent_brand_id TEXT REFERENCES lead_brands (id) ON DELETE SET NULL,
+        branch_location TEXT,
+        scenario TEXT NOT NULL DEFAULT 'unassessed',
+        strategy TEXT NOT NULL DEFAULT '',
+        intro_text TEXT NOT NULL DEFAULT '',
+        priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('high', 'medium', 'low', 'unsuitable')),
+        preview_id TEXT REFERENCES demo_previews (id) ON DELETE SET NULL,
+        audit_id TEXT REFERENCES website_audits (id) ON DELETE SET NULL,
+        outreach_status TEXT NOT NULL DEFAULT 'not_prepared',
+        conversion_status TEXT NOT NULL DEFAULT 'new',
+        communication_summary TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(communication_summary)),
+        updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS lead_sales_intelligence_brand ON lead_sales_intelligence (parent_brand_id)`,
+      `CREATE INDEX IF NOT EXISTS lead_sales_intelligence_priority ON lead_sales_intelligence (priority, updated_at DESC)`,
+
+      `CREATE TABLE IF NOT EXISTS lead_field_corrections (
+        id TEXT PRIMARY KEY,
+        lead_id TEXT NOT NULL REFERENCES leads (id) ON DELETE CASCADE,
+        field TEXT NOT NULL,
+        old_value TEXT,
+        new_value TEXT,
+        corrected_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS lead_field_corrections_lead ON lead_field_corrections (lead_id, created_at DESC)`
+    ],
+  },
+
 ]

@@ -1,5 +1,6 @@
-import { Activity, Brain, Play, RotateCw, Sparkles, TriangleAlert, Upload } from 'lucide-react'
+import { Activity, Brain, Camera, Play, RotateCw, Sparkles, TriangleAlert, Upload } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import type { IntelligenceDashboardResponse, IntakeResponse } from '../../shared/intelligence'
 import { QUALIFICATION_STATUSES, qualificationLabel } from '../../shared/intelligence'
@@ -150,9 +151,14 @@ export function IntelligencePage({ canWrite }: { canWrite: boolean }) {
         description="The autonomous 24/7 researcher: flexible intake, evidence-based investigation, qualification, automatic previews and quality checks."
         badge={<Badge tone={data?.engine.running ? 'green' : 'amber'}>{data?.engine.running ? 'Running' : 'Paused'}</Badge>}
         actions={
-          <Button variant="secondary" onClick={reload}>
-            <RotateCw className="size-3.5" aria-hidden /> Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/admin/screenshot-intake" className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">
+              <Camera className="size-3.5" aria-hidden /> Screenshot intake
+            </Link>
+            <Button variant="secondary" onClick={reload}>
+              <RotateCw className="size-3.5" aria-hidden /> Refresh
+            </Button>
+          </div>
         }
       />
 

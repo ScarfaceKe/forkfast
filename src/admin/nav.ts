@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarClock,
   FileText,
+  ImagePlus,
   Inbox,
   LayoutDashboard,
   Mail,
@@ -38,6 +39,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { to: '/admin/intelligence', label: 'Intelligence engine', icon: Sparkles },
       { to: '/admin/leads', label: 'Leads', icon: Inbox },
+      { to: '/admin/screenshot-intake', label: 'Screenshot intake', icon: ImagePlus },
       { to: '/admin/sales-journey', label: 'Sales journey', icon: Activity },
       { to: '/admin/research', label: 'Research', icon: Search },
       { to: '/admin/email', label: 'Email & conversations', icon: Mail },

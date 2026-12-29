@@ -134,6 +134,18 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
   if (!['queued', 'approved', 'sending'].includes(message.status)) throw new ApiError(409, 'not_sendable', `A message with status ${message.status} cannot be sent.`)
   const conversation = await repo.getConversationRow(db, message.conversation_id)
   if (!conversation) throw new ApiError(404, 'not_found', 'The conversation is missing.')
+  // Re-check permission and opt-out immediately before sending. A queued
+  // message must not go out after permission is withdrawn or a contact opts out.
+  const permission = await whatsappPermission(db, conversation.lead_id)
+  if (!permission.ok) {
+    await repo.updateMessageFields(db, messageId, { status: 'failed', error: permission.detail.slice(0, 500) })
+    throw new ApiError(409, 'permission_required', permission.detail)
+  }
+  const suppressed = await repo.findSuppression(db, normalisePhone(conversation.contact_phone ?? ''))
+  if (suppressed) {
+    await repo.updateMessageFields(db, messageId, { status: 'failed', error: 'This number is suppressed.' })
+    throw new ApiError(409, 'suppressed', 'This number is suppressed, so it cannot be messaged.')
+  }
   const conn = await repo.getConnection(db)
   if (conn.status !== 'connected' || !conn.service_url) throw new ApiError(409, 'not_connected', 'WhatsApp is not connected.')
   await repo.updateMessageFields(db, messageId, { status: 'sending' })
@@ -151,6 +163,12 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
   await repo.updateMessageFields(db, messageId, { status: 'sent', providerMessageId: body.providerMessageId, sentAt: nowIso(), error: null })
   await repo.touchConversation(db, message.conversation_id, { lastMessageAt: nowIso() })
   await repo.updateConnection(db, { lastOutgoingAt: nowIso() })
+  await run(
+    db,
+    "UPDATE lead_sales_intelligence SET outreach_status = 'sent', updated_at = ? WHERE lead_id = ? AND outreach_status IN ('queued', 'draft_created', 'not_prepared')",
+    nowIso(),
+    conversation.lead_id,
+  )
   await recordAudit(db, { action: 'whatsapp.sent', actor: { id: null, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { providerMessageId: body.providerMessageId } })
   const updated = await repo.getMessageRow(db, messageId)
   if (!updated) throw new ApiError(404, 'not_found', 'That message does not exist.')
@@ -324,6 +342,23 @@ export async function processInbound(env: Env, db: D1Database, input: {
     await recordAudit(db, { action: 'whatsapp.opt_out', entityType: 'whatsapp_message', entityId: message.id, metadata: { phone, leadId } })
   }
 
+  // Sales conversion state is updated only for the lead that owns this conversation.
+  const conversionStatus = isOptOut
+    ? 'opted_out'
+    : classifier.classification === 'not_interested'
+      ? 'not_interested'
+      : classifier.classification === 'wants_demo' || classifier.classification === 'interested' || classifier.classification === 'pricing' || classifier.classification === 'more_info' || classifier.classification === 'meeting'
+        ? 'interested'
+        : 'replied'
+  await run(
+    db,
+    "UPDATE lead_sales_intelligence SET conversion_status = ?, outreach_status = ?, updated_at = ? WHERE lead_id = ?",
+    conversionStatus,
+    isOptOut ? 'blocked_opted_out' : 'replied',
+    nowIso(),
+    leadId,
+  )
+
   // Candidate generation + auto-reply
   const settings = await repo.getAutomationSettings(db)
   const lead = await getLead(db, leadId)
@@ -340,7 +375,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
   await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, candidates.candidates[candidates.selectedIndex], candidates.reasoning, false)
 
   const convRow = await repo.getConversationRow(db, conversation.id)
-  const autoAllowed = settings.autoReplyEnabled && !settings.pauseAll && !(convRow?.automation_paused === 1) && candidates.risk === 'low' && settings.allowedAutoTypes.includes('text')
+  const autoAllowed = !isOptOut && settings.autoReplyEnabled && !settings.pauseAll && !(convRow?.automation_paused === 1) && candidates.risk === 'low' && settings.allowedAutoTypes.includes('text')
   let autoSent = false
   if (autoAllowed) {
     const selected = candidates.candidates[candidates.selectedIndex]

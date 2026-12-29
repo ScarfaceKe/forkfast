@@ -1,4 +1,4 @@
-import { Filter, Inbox, Plus, Search, X } from 'lucide-react'
+import { Camera, Filter, Inbox, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -81,12 +81,20 @@ export function LeadsPage() {
         description="Every suitable food business — restaurants, takeaways, bakeries and cake studios — in one list, with its research and contact state."
         badge={<Badge tone="green">Stage 3</Badge>}
         actions={
-          <Link
-            to="/admin/leads/new"
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-forest px-3.5 text-[13px] font-semibold text-white hover:bg-forest-2"
-          >
-            <Plus className="size-4" aria-hidden /> New lead
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/admin/screenshot-intake"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50"
+            >
+              <Camera className="size-4" aria-hidden /> Screenshot intake
+            </Link>
+            <Link
+              to="/admin/leads/new"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-forest px-3.5 text-[13px] font-semibold text-white hover:bg-forest-2"
+            >
+              <Plus className="size-4" aria-hidden /> New lead
+            </Link>
+          </div>
         }
       />
 

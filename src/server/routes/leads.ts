@@ -28,6 +28,52 @@ import {
   updatePermission,
 } from '../leads/repository'
 import { LEAD_STATUSES, normaliseWebUrl, type LeadStatus } from '../../shared/leads'
+import { canAccessScreenshot, correctLeadIntelligence, getLeadIntelligence, listScreenshotsForLead, registerScreenshotsForLead, reprocessScreenshot, submitScreenshotIntake, type ScreenshotIntakeManualFields } from '../intelligence/screenshot-service'
+import { recordOutcome } from '../intelligence/repository'
+import { enqueueJob } from '../jobs/queue'
+
+const strField = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+
+async function readScreenshotForm(request: Request): Promise<{ files: File[]; source: string; sourceUrl: string | null; manual: ScreenshotIntakeManualFields }> {
+  const contentType = request.headers.get('content-type') ?? ''
+  if (!contentType.includes('multipart/form-data')) {
+    throw new ApiError(400, 'bad_request', 'Send screenshots as multipart form data.')
+  }
+  let form: FormData
+  try {
+    form = await request.formData()
+  } catch {
+    throw new ApiError(400, 'bad_request', 'Send the screenshots as multipart form data.')
+  }
+  const files = form.getAll('files').filter((value): value is File => typeof File !== 'undefined' && value instanceof File)
+  if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one screenshot.')
+  if (files.length > 10) throw new ApiError(422, 'too_many_files', 'Upload at most 10 screenshots at a time. Add more to the same lead afterwards.')
+  const manual: ScreenshotIntakeManualFields = {}
+  const businessName = strField(form.get('businessName'), 200)
+  const category = strField(form.get('category'), 80)
+  const description = strField(form.get('description'), 4000)
+  const location = strField(form.get('location'), 300)
+  const town = strField(form.get('town'), 120)
+  const county = strField(form.get('county'), 120)
+  const shoppingMall = strField(form.get('shoppingMall'), 160)
+  const branch = strField(form.get('branch'), 160)
+  const websiteUrl = strField(form.get('websiteUrl'), 500)
+  if (businessName) manual.businessName = businessName
+  if (category) manual.category = category
+  if (description) manual.description = description
+  if (location) manual.location = location
+  if (town) manual.town = town
+  if (county) manual.county = county
+  if (shoppingMall) manual.shoppingMall = shoppingMall
+  if (branch) manual.branch = branch
+  if (websiteUrl) manual.websiteUrl = websiteUrl
+  return {
+    files,
+    source: strField(form.get('source'), 30) || 'other',
+    sourceUrl: strField(form.get('sourceUrl'), 500) || null,
+    manual,
+  }
+}
 
 function handleLeadError(error: unknown): Response {
   if (error instanceof LeadValidationError) {
@@ -88,6 +134,23 @@ export function createLeadRoutes(): Hono<AdminEnv> {
     return attachmentResponse(c.env, c.req.param('attachmentId'))
   })
 
+  /** New screenshot-first lead submission. Every distinct phone becomes its own lead during processing. */
+  routes.post('/screenshot-intake', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const { files, source, sourceUrl, manual } = await readScreenshotForm(c.req.raw)
+    const result = await submitScreenshotIntake(c.env, db, admin.id, files, source, sourceUrl, manual)
+    await recordAudit(db, {
+      action: 'lead.screenshot_intake_submitted',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: result.leadId,
+      metadata: { screenshots: result.screenshots.length, failed: result.errors.length, source, sourceUrl },
+      request: c.req.raw,
+    })
+    return jsonOk(result, { status: 201 })
+  })
+
   // --- Collection ---------------------------------------------------------
   routes.get('/', async (c) => {
     const db = requireDb(c.env)
@@ -143,6 +206,116 @@ export function createLeadRoutes(): Hono<AdminEnv> {
     const lead = await getLead(requireDb(c.env), c.req.param('id'))
     if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
     return jsonOk({ lead })
+  })
+
+  // --- Screenshot intelligence -------------------------------------------
+  routes.get('/:leadId/screenshots', async (c) => {
+    const db = requireDb(c.env)
+    const leadId = c.req.param('leadId')
+    const lead = await getLead(db, leadId)
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    return jsonOk({ screenshots: await listScreenshotsForLead(db, leadId) })
+  })
+
+  routes.post('/:leadId/screenshots', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const leadId = c.req.param('leadId')
+    const lead = await getLead(db, leadId)
+    if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
+    const contentType = c.req.header('content-type') ?? ''
+    if (!contentType.includes('multipart/form-data')) {
+      throw new ApiError(400, 'bad_request', 'Send screenshots as multipart form data.')
+    }
+    const form = await c.req.formData().catch(() => null)
+    if (!form) throw new ApiError(400, 'bad_request', 'Send the screenshots as multipart form data.')
+    const files = form.getAll('files').filter((value): value is File => typeof File !== 'undefined' && value instanceof File)
+    if (!files.length) throw new ApiError(400, 'bad_request', 'Choose at least one screenshot.')
+    if (files.length > 10) throw new ApiError(422, 'too_many_files', 'Upload at most 10 screenshots at a time. Add more to the same lead afterwards.')
+    const screenshots = await registerScreenshotsForLead(
+      c.env,
+      db,
+      leadId,
+      admin.id,
+      files,
+      strField(form.get('source'), 30) || 'other',
+      strField(form.get('sourceUrl'), 500) || null,
+      strField(form.get('description'), 500) || null,
+    )
+    return jsonOk({ screenshots }, { status: 201 })
+  })
+
+  routes.get('/:leadId/screenshots/:screenshotId/content', async (c) => {
+    const db = requireDb(c.env)
+    const row = await canAccessScreenshot(db, c.req.param('leadId'), c.req.param('screenshotId'))
+    if (!row) throw new ApiError(404, 'not_found', 'That screenshot does not exist for this lead.')
+    return attachmentResponse(c.env, row.attachment_id)
+  })
+
+  routes.post('/:leadId/screenshots/:screenshotId/reprocess', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const row = await canAccessScreenshot(db, c.req.param('leadId'), c.req.param('screenshotId'))
+    if (!row) throw new ApiError(404, 'not_found', 'That screenshot does not exist for this lead.')
+    await reprocessScreenshot(c.env, db, row.id, admin.id)
+    await recordAudit(db, {
+      action: 'lead.screenshot_reprocess_queued',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead_screenshot',
+      entityId: row.id,
+      metadata: { leadId: row.lead_id },
+      request: c.req.raw,
+    })
+    return jsonOk({ queued: true, screenshotId: row.id })
+  })
+
+  routes.get('/:id/intelligence', async (c) => {
+    const db = requireDb(c.env)
+    const result = await getLeadIntelligence(db, c.req.param('id'))
+    return jsonOk(result)
+  })
+
+  routes.post('/:id/intelligence/corrections', requireWrite, async (c) => {
+    const db = requireDb(c.env)
+    const admin = c.get('admin')
+    const leadId = c.req.param('id')
+    const body = await readJson(c.req)
+    const input = {
+      businessName: typeof body.businessName === 'string' ? body.businessName : undefined,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      branch: typeof body.branch === 'string' ? body.branch : undefined,
+      location: typeof body.location === 'string' ? body.location : undefined,
+      town: typeof body.town === 'string' ? body.town : undefined,
+      county: typeof body.county === 'string' ? body.county : undefined,
+      shoppingMall: typeof body.shoppingMall === 'string' ? body.shoppingMall : undefined,
+      websiteUrl: typeof body.websiteUrl === 'string' ? body.websiteUrl : undefined,
+      confirmLocation: body.confirmLocation === true,
+    }
+    const result = await correctLeadIntelligence(db, leadId, admin.id, input)
+    await recordOutcome(db, { leadId, outcomeType: 'admin_correction', details: { changes: result.changes, correctedBy: admin.id }, createdBy: admin.id })
+    await recordAudit(db, {
+      action: 'intelligence.business_corrected',
+      actor: { id: admin.id, email: admin.email },
+      entityType: 'lead',
+      entityId: leadId,
+      metadata: { changes: result.changes },
+      request: c.req.raw,
+    })
+    const needsReprepare = Object.keys(result.changes).some((key) => ['businessName', 'category', 'branch', 'location', 'town', 'county', 'shoppingMall', 'websiteUrl'].includes(key))
+    if (needsReprepare) {
+      const lead = await getLead(db, leadId)
+      if (lead) {
+        await enqueueJob(db, {
+          type: 'lead.sales.prepare',
+          payload: { leadId },
+          idempotencyKey: `lead.sales.prepare:manual:${leadId}:${Date.now()}`,
+          maxAttempts: 3,
+          priority: 30,
+          createdBy: admin.id,
+        })
+      }
+    }
+    return jsonOk(result)
   })
 
   routes.put('/:id', requireWrite, async (c) => {

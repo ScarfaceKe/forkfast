@@ -16,6 +16,8 @@ import { AdminSettings } from './pages/Settings'
 import { ComingSoon } from './pages/ComingSoon'
 import { LeadDetailPage } from './pages/LeadDetail'
 import { LeadFormPage } from './pages/LeadForm'
+import { ScreenshotIntakePage } from './pages/LeadIntake'
+import { LeadIntelligencePage } from './components/LeadIntelligence'
 import { LeadsPage } from './pages/Leads'
 import { AdminNotFound } from './pages/AdminNotFound'
 import { ResearchPage } from './pages/Research'
@@ -60,6 +62,8 @@ export function AdminApp() {
         <Route path="/admin/leads/new" element={<LeadFormPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/leads/:id" element={<LeadDetailPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/leads/:id/edit" element={<LeadFormPage canWrite={state.session.canWrite} />} />
+        <Route path="/admin/leads/:id/intelligence" element={<LeadIntelligencePage canWrite={state.session.canWrite} />} />
+        <Route path="/admin/screenshot-intake" element={<ScreenshotIntakePage canWrite={state.session.canWrite} />} />
         <Route path="/admin/intelligence" element={<IntelligencePage canWrite={state.session.canWrite} />} />
         <Route path="/admin/research" element={<ResearchPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/research/:jobId" element={<ResearchReportPage canWrite={state.session.canWrite} />} />

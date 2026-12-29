@@ -14,6 +14,7 @@ import type {
 import { readConfig } from '../config'
 import { all, first, newId, nowIso, parseJson, run } from '../db/client'
 import type { Env } from '../env'
+import { routerConfigured } from '../ai'
 import { ApiError } from '../http/errors'
 import { enqueueJob } from '../jobs/queue'
 import { createResearchJob } from './repository'
@@ -269,7 +270,9 @@ async function activeBatch(db: D1Database): Promise<BatchRow | null> {
 export async function batchPreview(env: Env, db: D1Database): Promise<BatchResearchPreview> {
   const settings = await readBatchSettings(db)
   const config = readConfig(env)
-  const paid = config.ai.provider === 'openai'
+  // Free Gemini/Groq routing is not a paid engine. Only the legacy paid OpenAI
+  // mode (with no verified free router configured) needs explicit approval.
+  const paid = config.ai.provider === 'openai' && !routerConfigured(env)
   const total = await eligibleTotal(db)
   const expectedLeads = Math.min(total, settings.maxLeadsPerBatch)
   const eligible = expectedLeads > 0 ? await eligibleLeads(db, expectedLeads) : []
@@ -437,7 +440,7 @@ export async function resumeBatch(env: Env, db: D1Database, batchId: string): Pr
     throw new ApiError(409, 'batch_disabled', 'Enable batch research before resuming this batch.')
   }
   const config = readConfig(env)
-  if (config.ai.provider === 'openai' && !settings.allowPaidRuns) {
+  if (config.ai.provider === 'openai' && !routerConfigured(env) && !settings.allowPaidRuns) {
     throw new ApiError(
       409,
       'paid_ai_not_approved',
@@ -509,7 +512,7 @@ export async function advanceBatch(env: Env, db: D1Database, batchId: string): P
   }
 
   const config = readConfig(env)
-  if (config.ai.provider === 'openai' && !settings.allowPaidRuns) {
+  if (config.ai.provider === 'openai' && !routerConfigured(env) && !settings.allowPaidRuns) {
     await pauseBatch(db, batchId, 'Paused because the OpenAI engine bills per run and paid batch use is not allowed.')
     return { action: 'paused_paid_ai' }
   }

@@ -24,6 +24,7 @@ import { assessDigitalReadiness } from './assess'
 import { buildDrafts } from './drafts'
 import { heroImageFor, resolveOrdering, resolveProducts } from './knowledge'
 import { enhanceWithOpenAi } from './openai'
+import { isAiProvidersUnavailable, routerConfigured } from '../ai'
 import { inspectWebsite } from './website'
 import {
   getLeadForResearch,
@@ -78,7 +79,7 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
   if (autonomousRow?.autonomous) return runAutonomousResearch(env, db, researchJobId)
 
   const config = readConfig(env)
-  if (config.ai.provider === 'openai' && !config.ai.configured) {
+  if (config.ai.provider === 'openai' && !config.ai.configured && !routerConfigured(env)) {
     const message = 'AI_PROVIDER=openai is set but OPENAI_API_KEY is missing. Research cannot run until the key is added.'
     await markJobFailed(db, job.id, message)
     await recordAudit(db, {
@@ -416,7 +417,7 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
       })
     }
 
-    // --- Optional OpenAI enhancement ----------------------------------------
+    // --- Optional central-router AI enhancement ----------------------------
     let usage: { requests: number; inputTokens: number; outputTokens: number; estimatedCostMicros: number } | null = null
     let aiSummary = ''
     let aiStrengths: string[] = []
@@ -426,9 +427,12 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
     let aiExplanation = ''
     let aiNextAction = ''
     let aiObjections: string[] = []
-    if (config.ai.provider === 'openai' && config.ai.configured && env.OPENAI_API_KEY) {
-      await setJobProgress(db, job.id, 'analysing', 'Asking the configured AI provider')
-      const enhanced = await enhanceWithOpenAi(config, env.OPENAI_API_KEY, lead, snapshot)
+    let aiProvider: 'gemini' | 'groq' | null = null
+    let aiModel: string | null = null
+    const useAiRouter = routerConfigured(env)
+    if (useAiRouter) {
+      await setJobProgress(db, job.id, 'analysing', 'Asking the central free-only AI router')
+      const enhanced = await enhanceWithOpenAi(env, db, lead, snapshot, { jobId: job.id })
       usage = enhanced.usage
       aiSummary = enhanced.summary
       aiStrengths = enhanced.strengths
@@ -438,10 +442,12 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
       aiExplanation = enhanced.opportunityExplanation
       aiNextAction = enhanced.nextAction
       aiObjections = enhanced.objections
+      aiProvider = enhanced.provider
+      aiModel = enhanced.model
       findings.push({
         section: 'evidenceSummary',
         key: 'ai_provider',
-        statement: `The summary and recommendations were written by ${config.ai.model ?? 'the configured AI provider'} from the evidence above. The readiness score remains the documented checklist, and AI text is treated as inference until a person approves it.`,
+        statement: `The summary and recommendations were written by ${enhanced.provider} (${enhanced.model}) from the evidence above through the free-only central AI router. The readiness score remains the documented checklist, and AI text is treated as inference until a person approves it.`,
         kind: 'inference',
         confidence: 'medium',
         sourceId: null,
@@ -663,9 +669,11 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
     const reportId = await saveResearchReport(db, {
       jobId: job.id,
       leadId: lead.id,
-      engine: config.ai.provider === 'openai' ? 'openai' : 'rules',
-      provider: config.ai.provider === 'openai' ? 'openai' : 'forkfast-rules',
-      model: config.ai.provider === 'openai' ? config.ai.model : null,
+      // Existing reports constrain engine to ('rules','openai'); provider and
+      // model carry the real central-router provider (gemini/groq).
+      engine: aiProvider ? 'openai' : 'rules',
+      provider: aiProvider ? aiProvider : 'forkfast-rules',
+      model: aiModel,
       sections,
       snapshot,
       assessment,
@@ -689,7 +697,9 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
       metadata: {
         leadId: lead.id,
         reportId,
-        engine: config.ai.provider,
+        engine: aiProvider ?? 'rules',
+        provider: aiProvider,
+        model: aiModel,
         websiteRead: Boolean(snapshot?.reachable),
         findings: findingsWithIds.length,
         opportunity: assessment.opportunity,
@@ -699,6 +709,26 @@ export async function runResearchJob(env: Env, db: D1Database, researchJobId: st
     return { reportId }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (isAiProvidersUnavailable(error)) {
+      // Keep the research request alive and waiting for verified free AI
+      // capacity. The durable research.run job is deferred by the queue.
+      await run(
+        db,
+        "UPDATE research_jobs SET status = 'queued', error = ?, progress_stage = 'analysing', progress_note = 'Waiting for free AI capacity', updated_at = ? WHERE id = ?",
+        message.slice(0, 1000),
+        nowIso(),
+        job.id,
+      )
+      await run(db, "UPDATE leads SET status = 'research_pending', updated_at = ? WHERE id = ? AND status = 'research_in_progress'", nowIso(), job.lead_id)
+      await recordAudit(db, {
+        action: 'research.ai_queued',
+        entityType: 'research_job',
+        entityId: job.id,
+        outcome: 'failure',
+        metadata: { leadId: job.lead_id, reason: 'both_ai_providers_unavailable', retryAfterSeconds: error.retryAfterSeconds },
+      })
+      throw error
+    }
     await markJobFailed(db, job.id, message)
     await recordAudit(db, {
       action: 'research.failed',

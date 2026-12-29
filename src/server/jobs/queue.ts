@@ -170,6 +170,38 @@ export async function failJob(db: D1Database, job: JobRow, error: unknown): Prom
   return nextStatus
 }
 
+/**
+ * Defers a job whose AI task is waiting for verified free provider capacity.
+ * The job keeps its payload and identity, does not consume an attempt, and
+ * becomes runnable again at runAt. Survives browser/Worker restarts because it
+ * is stored in the durable jobs table.
+ */
+export async function deferJobForAi(
+  db: D1Database,
+  job: JobRow,
+  delaySeconds: number,
+  message: string,
+): Promise<void> {
+  const now = nowIso()
+  const runAt = isoIn(Math.max(1, Math.min(Math.ceil(delaySeconds), 3600)))
+  const safeMessage = message.slice(0, 1000)
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE jobs SET status = 'queued', attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
+                last_error = ?, run_at = ?, locked_at = NULL, locked_by = NULL,
+                lock_expires_at = NULL, updated_at = ?, finished_at = NULL WHERE id = ?`,
+      )
+      .bind(safeMessage, runAt, now, job.id),
+    // job_attempts only allows running/succeeded/failed; the deferral reason is
+    // recorded as a non-fatal failed attempt while the job itself stays queued
+    // and its attempt counter is restored so a long outage never exhausts it.
+    db
+      .prepare("UPDATE job_attempts SET status = 'failed', finished_at = ?, duration_ms = ?, error = ? WHERE job_id = ? AND attempt = ?")
+      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), safeMessage, job.id, job.attempts),
+  ])
+}
+
 export async function retryJob(db: D1Database, jobId: string, actorId: string): Promise<JobRow | null> {
   const now = nowIso()
   const changes = await db

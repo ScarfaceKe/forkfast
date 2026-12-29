@@ -18,14 +18,26 @@ export interface Env {
   ADMIN_EMAILS?: string
   /** Shared secret for POST /api/internal/tick. Server-side only. */
   JOBS_TICK_SECRET?: string
-  /** AI engine: `rules` (default, no external calls) or `openai`. */
+  /** Legacy selector kept for compatibility: `rules` or `openai`. External AI now routes through the central Gemini/Groq router. */
   AI_PROVIDER?: string
   /** Model override for the configured provider. */
   AI_MODEL?: string
   /** Optional vision model override for screenshot OCR and image understanding. */
   AI_VISION_MODEL?: string
-  /** OpenAI API key. Presence enables the openai engine; never exposed. */
+  /** Legacy OpenAI key; no longer used for AI calls (all calls use the central free-only router). */
   OPENAI_API_KEY?: string
+  /** Google Gemini API key for the primary free-tier AI provider. Secret; never exposed. */
+  GOOGLE_GEMINI_KEY?: string
+  /** Groq API key for the automatic free-tier fallback provider. Secret; never exposed. */
+  GROQ_API_KEY?: string
+  /**
+   * Owner confirmation that the Gemini AI Studio project has no billing account
+   * linked (free tier only). Without this explicit "true", Gemini requests are
+   * blocked to prevent unintended charges.
+   */
+  GEMINI_FREE_TIER_CONFIRMED?: string
+  /** Confirmed free-plan status for Groq (verified from free-plan response headers). */
+  GROQ_FREE_TIER_CONFIRMED?: string
   /** Optional pricing inputs for cost estimates, USD per million tokens. */
   AI_INPUT_USD_PER_MTOK?: string
   AI_OUTPUT_USD_PER_MTOK?: string

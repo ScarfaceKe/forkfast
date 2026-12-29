@@ -23,6 +23,7 @@ import { AdminNotFound } from './pages/AdminNotFound'
 import { ResearchPage } from './pages/Research'
 import { ResearchReportPage } from './pages/ResearchReport'
 import { IntelligencePage } from './pages/Intelligence'
+import { AiProvidersPage } from './pages/AiProviders'
 import { Customers } from './pages/Customers'
 import { CommercialPage } from './pages/Commercial'
 import { SalesJourneyPage } from './pages/SalesJourney'
@@ -65,6 +66,7 @@ export function AdminApp() {
         <Route path="/admin/leads/:id/intelligence" element={<LeadIntelligencePage canWrite={state.session.canWrite} />} />
         <Route path="/admin/screenshot-intake" element={<ScreenshotIntakePage canWrite={state.session.canWrite} />} />
         <Route path="/admin/intelligence" element={<IntelligencePage canWrite={state.session.canWrite} />} />
+        <Route path="/admin/ai" element={<AiProvidersPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/research" element={<ResearchPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/research/:jobId" element={<ResearchReportPage canWrite={state.session.canWrite} />} />
         <Route path="/admin/email" element={<EmailPage canWrite={state.session.canWrite} />} />

@@ -110,7 +110,7 @@ export function BatchResearchCard({ canWrite }: { canWrite: boolean }) {
             <div className="rounded-xl bg-zinc-50 p-3">
               <p className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Engine</p>
               <p className="mt-1 text-[13px] font-semibold text-zinc-900">
-                {preview.data.engine.provider === 'openai' ? `OpenAI (${preview.data.engine.model ?? 'default'})` : 'Rules engine'}
+                {preview.data.engine.provider === 'openai' ? `Free AI router (${preview.data.engine.model ?? 'Gemini/Groq'})` : 'Rules engine'}
               </p>
               <p className="text-[11.5px] text-zinc-500">
                 {preview.data.limits.estimatedCostMicrosPerRun === 0

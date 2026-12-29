@@ -21,7 +21,12 @@
   // Public origin and environment for cookie Secure/CSRF checks.
   "vars": {
     "APP_ENV": "production",
-    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev"
+    "APP_ORIGIN": "https://food-ordering.briantom106.workers.dev",
+    // Owner confirmed the Google AI Studio project has no billing account linked
+    // and Groq's live headers showed the free plan. Without these confirmations
+    // the router blocks the provider instead of risking a paid call.
+    "GEMINI_FREE_TIER_CONFIRMED": "true",
+    "GROQ_FREE_TIER_CONFIRMED": "true"
   },
   // The postbuild script strips source maps, so do not ask Wrangler to upload them.
   "upload_source_maps": false,

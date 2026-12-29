@@ -50,11 +50,14 @@ export function readConfig(env: Env): AppConfig {
   const key = (env.OPENAI_API_KEY ?? '').trim()
   const model = (env.AI_MODEL ?? '').trim() || (provider === 'openai' ? 'gpt-6.2-astra' : null)
   const configured = provider === 'rules' ? true : Boolean(key)
+  const routerKeysPresent = Boolean((env.GOOGLE_GEMINI_KEY ?? '').trim() || (env.GROQ_API_KEY ?? '').trim())
   const note =
     provider === 'rules'
-      ? 'Rules-based research engine: it reads recorded lead data and the supplied website, and never calls an external AI. Every inference is labelled.'
+      ? routerKeysPresent
+        ? 'Rules-based base analysis, plus optional evidence-only enhancement through the central free-only Gemini/Groq AI router. No paid provider is called.'
+        : 'Rules-based research engine: it reads recorded lead data and the supplied website, and never calls an external AI. Every inference is labelled.'
       : configured
-        ? `OpenAI engine (${model}) with live web search. Usage is recorded per run.`
+        ? `Legacy AI_PROVIDER=openai is set. If Gemini/Groq keys are configured, calls route through the free-only central router; no OpenAI request is made.`
         : 'AI_PROVIDER=openai is set but OPENAI_API_KEY is missing, so research jobs will fail with a configuration error until the key is added.'
   return {
     appEnv: inferEnv(env),

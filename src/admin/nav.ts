@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  Brain,
   Briefcase,
   Building2,
   CalendarClock,
@@ -69,6 +70,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'System',
     items: [
       { to: '/admin/activity', label: 'Activity Log', icon: Activity },
+      { to: '/admin/ai', label: 'AI providers', icon: Brain },
       { to: '/admin/jobs', label: 'Jobs & Failures', icon: TriangleAlert },
       { to: '/admin/system', label: 'System Health', icon: ShieldCheck },
       { to: '/admin/settings', label: 'Settings', icon: Settings },

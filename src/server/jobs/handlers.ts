@@ -4,11 +4,12 @@ import { nowIso, run } from '../db/client'
 import { deliverMessage, processFollowup } from '../email/service'
 import { deliverMessage as deliverWhatsApp, processFollowup as processWhatsAppFollowup } from '../whatsapp/service'
 import type { Env } from '../env'
+import { isAiProvidersUnavailable } from '../ai'
 import { advanceBatch } from '../research/batch'
 import { runResearchJob } from '../research/engine'
 import { runScheduler } from '../intelligence/scheduler'
 import { prepareLeadSales, processScreenshot } from '../intelligence/screenshot-service'
-import { claimJobs, completeJob, failJob, jobPayload, type JobRow } from './queue'
+import { claimJobs, completeJob, deferJobForAi, failJob, jobPayload, type JobRow } from './queue'
 
 export interface JobContext {
   job: JobRow
@@ -184,6 +185,7 @@ export interface TickSummary {
   claimed: number
   succeeded: number
   failed: number
+  deferred: number
   durationMs: number
 }
 
@@ -201,6 +203,7 @@ export async function runDueJobs(
   const jobs = await claimJobs(db, { worker: options.worker, limit: options.limit })
   let succeeded = 0
   let failed = 0
+  let deferred = 0
 
   for (const job of jobs) {
     const handler = JOB_HANDLERS[job.type]
@@ -225,6 +228,13 @@ export async function runDueJobs(
       await completeJob(db, job, result)
       succeeded += 1
     } catch (error) {
+      if (isAiProvidersUnavailable(error)) {
+        // Both AI providers are out of verified free capacity. Preserve the
+        // job, its payload and the workflow rows; retry after backoff/reset.
+        await deferJobForAi(db, job, error.retryAfterSeconds, error.message)
+        deferred += 1
+        continue
+      }
       await failJob(db, job, error)
       failed += 1
     }
@@ -232,7 +242,7 @@ export async function runDueJobs(
 
   // Expired leases are reclaimed by the next claim (and by the reaper handler);
   // sweeping them again here would duplicate that logic.
-  return { claimed: jobs.length, succeeded, failed, durationMs: Date.now() - startedAt }
+  return { claimed: jobs.length, succeeded, failed, deferred, durationMs: Date.now() - startedAt }
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

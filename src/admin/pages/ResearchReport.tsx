@@ -26,7 +26,7 @@ import { useAdminQuery } from '../lib/use-api'
 const confidenceTone = (value: string) => (value === 'high' ? 'green' : value === 'medium' ? 'amber' : 'neutral') as 'green' | 'amber' | 'neutral'
 const opportunityTone = (value: string) => (value === 'high' ? 'green' : value === 'medium' ? 'amber' : 'neutral') as 'green' | 'amber' | 'neutral'
 const draftTone = (status: string) => (status === 'approved' ? 'green' : status === 'not_authorized' || status === 'rejected' ? 'red' : 'blue') as 'green' | 'red' | 'blue'
-const engineName = (engine: string) => (engine === 'openai' ? 'OpenAI (live web search)' : 'Rules engine (no external AI)')
+const engineName = (engine: string) => (engine === 'openai' ? 'Free AI router (Gemini/Groq, evidence only)' : 'Rules engine (no external AI)')
 
 function ClaimList({ title, items, empty = 'None recorded.' }: { title: string; items: string[]; empty?: string }) {
   return (

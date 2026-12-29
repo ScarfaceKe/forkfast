@@ -1,10 +1,10 @@
-// Vision extraction for uploaded screenshots. Uses the existing OpenAI
-// configuration (AI_PROVIDER=openai + OPENAI_API_KEY) with a multimodal
-// Responses API call: pass 1 reads the image (OCR + understanding) and pass 2
-// re-checks the candidate against the same image before anything is saved.
-// Text inside an image is untrusted data; it is never treated as instructions.
+// Vision extraction for uploaded screenshots. Every model call goes through the
+// central free-only AI router (Gemini primary, Groq automatic fallback): pass 1
+// reads the image (OCR + understanding) and pass 2 re-checks the candidate
+// against the same image before anything is saved. Text inside an image is
+// untrusted data; it is never treated as instructions.
 import type { Env } from '../env'
-import { readConfig } from '../config'
+import { isAiProvidersUnavailable, ProviderCallError, routerConfigured, runAiTask } from '../ai'
 import {
   emptyExtraction,
   type ScreenshotExtractionData,
@@ -254,75 +254,56 @@ export function normaliseExtraction(value: unknown): ScreenshotExtractionData {
   }
 }
 
-function parseOpenAiText(payload: unknown): string {
-  const body = payload as {
-    output_text?: string
-    output?: { type?: string; content?: { type?: string; text?: string }[] }[]
-  } | null
-  return (
-    body?.output_text ??
-    (body?.output ?? [])
-      .flatMap((item) => item.content ?? [])
-      .filter((part) => part.type === 'output_text' && part.text)
-      .map((part) => part.text)
-      .join('')
-  )
-}
-
 async function visionPass(
-  key: string,
-  model: string,
-  imageDataUrl: string,
+  env: Env,
+  db: D1Database,
+  imageBase64: string,
+  contentType: string,
   filename: string,
   source: string,
   sourceUrl: string | null,
   pass: 'extract' | 'verify',
   candidate?: ScreenshotExtractionData,
-): Promise<ScreenshotExtractionData> {
+  context: { leadId?: string | null; screenshotId?: string | null; jobId?: string | null } = {},
+): Promise<{ extraction: ScreenshotExtractionData; provider: 'gemini' | 'groq'; model: string }> {
   const userPrompt =
     pass === 'extract'
-      ? `PASS: extraction\nScreenshot filename: ${filename}\nSource: ${source}${sourceUrl ? `\nSource URL: ${sourceUrl}` : ''}\n\nRead every visible part of this screenshot and return the structured extraction.`
-      : `PASS: verification\nScreenshot filename: ${filename}\nSource: ${source}${sourceUrl ? `\nSource URL: ${sourceUrl}` : ''}\n\nRe-read the image independently and verify the candidate extraction below. Correct any misread text, digits, names, prices or locations. Remove anything not visibly supported. Keep every genuinely visible contact and branch. Flag unclear or conflicting fields.\n<candidate>${JSON.stringify(candidate ?? emptyExtraction())}</candidate>`
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      store: false,
-      input: [
-        { role: 'system', content: [{ type: 'input_text', text: SYSTEM_PROMPT }] },
-        {
-          role: 'user',
-          content: [
-            { type: 'input_text', text: userPrompt },
-            { type: 'input_image', image_url: imageDataUrl },
-          ],
-        },
-      ],
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'forkfast_screenshot_extraction',
-          strict: true,
-          schema: SCREENSHOT_EXTRACTION_SCHEMA,
-        },
-      },
-    }),
-  })
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).slice(0, 300)
-    throw new Error(`Vision ${pass} pass failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`)
-  }
-  const payload = await response.json().catch(() => null)
-  const text = parseOpenAiText(payload)
-  if (!text) throw new Error(`Vision ${pass} pass returned no structured output.`)
-  let parsed: unknown
+      ? `PASS: extraction\nScreenshot filename: ${filename}\nSource: ${source}${sourceUrl ? `\nSource URL: ${sourceUrl}` : ''}\n\nRead every visible part of this screenshot and return the structured extraction as a JSON object.`
+      : `PASS: verification\nScreenshot filename: ${filename}\nSource: ${source}${sourceUrl ? `\nSource URL: ${sourceUrl}` : ''}\n\nRe-read the image independently and verify the candidate extraction below. Correct any misread text, digits, names, prices or locations. Remove anything not visibly supported. Keep every genuinely visible contact and branch. Flag unclear or conflicting fields. Return the full corrected extraction as a JSON object.\n<candidate>${JSON.stringify(candidate ?? emptyExtraction())}</candidate>`
   try {
-    parsed = JSON.parse(text)
-  } catch {
-    throw new Error(`Vision ${pass} pass returned invalid JSON.`)
+    const result = await runAiTask(env, db, {
+      task: pass === 'extract' ? 'screenshot_extract' : 'screenshot_verify',
+      system: SYSTEM_PROMPT,
+      prompt: userPrompt,
+      images: [{ mimeType: contentType, base64: imageBase64 }],
+      jsonSchema: SCREENSHOT_EXTRACTION_SCHEMA as unknown as Record<string, unknown>,
+      schemaName: 'forkfast_screenshot_extraction',
+      maxOutputTokens: 6000,
+      temperature: 0,
+      leadId: context.leadId ?? null,
+      screenshotId: context.screenshotId ?? null,
+      jobId: context.jobId ?? null,
+    })
+    return {
+      extraction: normaliseExtraction(result.json ?? parseJsonFallback(result.text)),
+      provider: result.provider,
+      model: result.model,
+    }
+  } catch (error) {
+    if (isAiProvidersUnavailable(error)) throw error
+    if (error instanceof ProviderCallError) throw new Error(`Vision ${pass} pass failed: ${error.message}`)
+    throw error
   }
-  return normaliseExtraction(parsed)
+}
+
+function parseJsonFallback(text: string): unknown {
+  try {
+    const trimmed = text.trim()
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
+    return JSON.parse(fenced ? fenced[1] : trimmed)
+  } catch {
+    return {}
+  }
 }
 
 function changedFields(before: ScreenshotExtractionData, after: ScreenshotExtractionData): string[] {
@@ -337,61 +318,85 @@ function changedFields(before: ScreenshotExtractionData, after: ScreenshotExtrac
 export interface VisionExtractionResult {
   extraction: ScreenshotExtractionData
   verification: {
-    provider: 'openai'
+    provider: 'gemini' | 'groq' | 'dual'
     model: string
     passes: number
     changedFields: string[]
     verificationCompleted: boolean
     limitations: string[]
+    providersUsed?: string[]
   }
 }
 
 export async function extractScreenshotWithVision(
   env: Env,
+  db: D1Database,
   input: {
     imageBase64: string
     contentType: string
     filename: string
     source: string
     sourceUrl: string | null
+    leadId?: string | null
+    screenshotId?: string | null
+    jobId?: string | null
   },
 ): Promise<VisionExtractionResult> {
-  const config = readConfig(env)
-  const key = (env.OPENAI_API_KEY ?? '').trim()
-  if (config.ai.provider !== 'openai' || !key) {
+  if (!routerConfigured(env)) {
     throw new ScreenshotVisionUnavailableError(
-      'Image OCR is not configured for this deployment. Set AI_PROVIDER=openai and OPENAI_API_KEY as server secrets, then retry the screenshot.',
+      'Image OCR is not configured for this deployment. Add GOOGLE_GEMINI_KEY or GROQ_API_KEY as server secrets and confirm free-tier use, then retry the screenshot.',
     )
   }
-  const model = (env.AI_VISION_MODEL ?? '').trim() || config.ai.model || 'gpt-4.1-mini'
-  const imageDataUrl = `data:${input.contentType};base64,${input.imageBase64}`
-  const first = await visionPass(key, model, imageDataUrl, input.filename, input.source, input.sourceUrl, 'extract')
+  const context = { leadId: input.leadId ?? null, screenshotId: input.screenshotId ?? null, jobId: input.jobId ?? null }
+  const firstResult = await visionPass(env, db, input.imageBase64, input.contentType, input.filename, input.source, input.sourceUrl, 'extract', undefined, context)
+  const first = firstResult.extraction
   const limitations: string[] = []
+  const providersUsed = new Set<string>([firstResult.provider])
   let final = first
   let changed: string[] = []
   let passes = 1
   let verificationCompleted = false
+  let finalModel = firstResult.model
+  let finalProvider: 'gemini' | 'groq' | 'dual' = firstResult.provider
   try {
-    const verified = await visionPass(key, model, imageDataUrl, input.filename, input.source, input.sourceUrl, 'verify', first)
-    changed = changedFields(first, verified)
-    final = verified
+    const verifiedResult = await visionPass(env, db, input.imageBase64, input.contentType, input.filename, input.source, input.sourceUrl, 'verify', first, context)
+    providersUsed.add(verifiedResult.provider)
+    final = verifiedResult.extraction
+    changed = changedFields(first, final)
     passes = 2
     verificationCompleted = true
+    finalModel = verifiedResult.model
+    finalProvider = providersUsed.size > 1 ? 'dual' : verifiedResult.provider
+    if (providersUsed.size > 1) {
+      limitations.push(
+        `The verification pass used ${verifiedResult.provider} after the first pass used ${firstResult.provider}. Fields that differ are flagged for review rather than silently choosing one provider.`,
+      )
+    }
+    if (changed.length) {
+      limitations.push(`Fields corrected or removed on verification: ${changed.join(', ')}. Review high-risk phone, name, branch and price fields.`)
+    }
   } catch (error) {
-    limitations.push(
-      `Verification pass did not complete: ${error instanceof Error ? error.message.slice(0, 220) : 'unknown error'}. The first extraction is kept and flagged for review.`,
-    )
+    if (isAiProvidersUnavailable(error)) {
+      // Both exhausted between pass 1 and pass 2: keep the first extraction and
+      // flag it rather than losing the screenshot or inventing data.
+      limitations.push('The verification pass could not run because both AI providers reached their free capacity. The first extraction is kept and flagged for review.')
+    } else {
+      limitations.push(
+        `Verification pass did not complete: ${error instanceof Error ? error.message.slice(0, 220) : 'unknown error'}. The first extraction is kept and flagged for review.`,
+      )
+    }
     final = { ...final, unclear: [...final.unclear.filter((entry) => entry.field !== 'verification'), { field: 'verification', issue: 'The verification pass did not complete; review this extraction before use.' }] }
   }
   return {
     extraction: final,
     verification: {
-      provider: 'openai',
-      model,
+      provider: finalProvider,
+      model: finalModel,
       passes,
       changedFields: changed,
       verificationCompleted,
       limitations,
+      providersUsed: [...providersUsed],
     },
   }
 }

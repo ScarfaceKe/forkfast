@@ -172,7 +172,7 @@ export function ResearchPage({ canWrite }: { canWrite: boolean }) {
                     <Td className="text-zinc-600">
                       {job.status === 'queued' || job.status === 'running' ? progressLabel(job.progressStage) : job.progressNote ?? '—'}
                     </Td>
-                    <Td className="text-[12px] text-zinc-500">{queue.data?.ai.engine === 'openai' ? 'OpenAI' : 'Rules engine'}</Td>
+                    <Td className="text-[12px] text-zinc-500">{queue.data?.ai.engine === 'openai' ? 'Free AI router (Gemini/Groq)' : 'Rules engine'}</Td>
                     <Td className="whitespace-nowrap text-zinc-500">{relativeTime(job.createdAt)}</Td>
                     <Td className="text-right">
                       <Link to={`/admin/research/${job.id}`} className="text-[12.5px] font-semibold text-forest hover:underline">

@@ -29,6 +29,7 @@ import { createAdminCommercialRoutes } from './commercial'
 import { createLeadRoutes } from './leads'
 import { createResearchRoutes } from './research'
 import { createIntelligenceRoutes } from './intelligence'
+import { createAiRoutes } from './ai'
 import { createSystemRoutes } from './system'
 import { createAdminRestaurantRoutes } from './restaurants'
 import { createPilotRoutes } from './pilot'
@@ -352,6 +353,7 @@ routes.post('/maintenance/migrate', requireWrite, async (c) => {
 routes.route('/leads', createLeadRoutes())
 routes.route('/research', createResearchRoutes())
 routes.route('/intelligence', createIntelligenceRoutes())
+routes.route('/ai', createAiRoutes())
 routes.route('/email', createEmailRoutes())
 routes.route('/whatsapp', createWhatsAppRoutes())
 routes.route('/demo', createDemoRoutes())

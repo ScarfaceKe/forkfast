@@ -2141,4 +2141,76 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // Central dual-provider AI router: provider state, per-request usage,
+  // automatic switching history and router recovery state. Kept separate from
+  // the legacy research `ai_usage` table, which remains untouched.
+  {
+    version: 28,
+    name: 'central_ai_router_and_provider_monitoring',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS ai_providers (
+        provider TEXT PRIMARY KEY CHECK (provider IN ('gemini', 'groq')),
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        status_reason TEXT,
+        free_tier_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (free_tier_confirmed IN (0, 1)),
+        model TEXT,
+        vision_model TEXT,
+        models_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(models_json)),
+        last_model_refresh_at TEXT,
+        last_checked_at TEXT,
+        last_success_at TEXT,
+        last_error_at TEXT,
+        last_error TEXT,
+        blocked_until TEXT,
+        quota_reset_at TEXT,
+        requests_processed INTEGER NOT NULL DEFAULT 0,
+        requests_failed INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS ai_provider_usage (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL CHECK (provider IN ('gemini', 'groq')),
+        model TEXT NOT NULL,
+        task TEXT NOT NULL,
+        day_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('success', 'failed', 'blocked')),
+        request_sent INTEGER NOT NULL DEFAULT 0 CHECK (request_sent IN (0, 1)),
+        http_status INTEGER,
+        error_kind TEXT,
+        error_message TEXT,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER,
+        lead_id TEXT,
+        screenshot_id TEXT,
+        job_id TEXT,
+        provider_request_id TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_provider_usage_provider_day ON ai_provider_usage (provider, day_key)`,
+      `CREATE INDEX IF NOT EXISTS ai_provider_usage_provider_created ON ai_provider_usage (provider, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS ai_provider_usage_created ON ai_provider_usage (created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS ai_provider_switches (
+        id TEXT PRIMARY KEY,
+        from_provider TEXT,
+        to_provider TEXT,
+        reason TEXT NOT NULL,
+        detail TEXT,
+        task TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_provider_switches_created ON ai_provider_switches (created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS ai_router_state (
+        id TEXT PRIMARY KEY CHECK (id = 'default'),
+        active_provider TEXT,
+        last_recovery_at TEXT,
+        last_recovery_detail TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+      `INSERT OR IGNORE INTO ai_router_state (id, active_provider, last_recovery_at, last_recovery_detail, updated_at) VALUES ('default', 'none', NULL, NULL, '1970-01-01T00:00:00.000Z')`,
+    ],
+  },
+
 ]

@@ -37,10 +37,13 @@ const baseEnv = () => ({
   ...context.env,
   APP_ORIGIN: origin,
   JOBS_TICK_SECRET: tickSecret,
-  AI_PROVIDER: 'openai',
-  OPENAI_API_KEY: 'test-vision-key',
-  AI_MODEL: 'gpt-vision-test',
-  AI_VISION_MODEL: 'gpt-vision-test',
+  // Vision tests exercise the Gemini primary path through the central router;
+  // Groq is configured as the automatic fallback with the same stub fixtures.
+  GOOGLE_GEMINI_KEY: 'test-gemini-key',
+  GROQ_API_KEY: 'test-groq-key',
+  GEMINI_FREE_TIER_CONFIRMED: 'true',
+  GROQ_FREE_TIER_CONFIRMED: 'true',
+  OPENAI_API_KEY: '',
   WHATSAPP_SERVICE_SECRET: 'test-wa-secret',
   FILES: bucket,
 })
@@ -144,27 +147,76 @@ beforeAll(async () => {
     } catch {
       return textResponse('bad url', 400)
     }
-    if (url.hostname === 'api.openai.com' && url.pathname === '/v1/responses') {
-      const body = JSON.parse(String(init?.body ?? '{}')) as { input?: { content?: { type?: string; text?: string }[] }[] }
-      const prompt = (body.input ?? [])
-        .flatMap((entry) => entry.content ?? [])
-        .filter((part) => part.type === 'input_text' && typeof part.text === 'string')
-        .map((part) => part.text ?? '')
-        .find((text) => text.startsWith('PASS:')) ?? ''
+    const fixtureOutput = (prompt: string): Extraction | null => {
       const filename = /Screenshot filename: ([^\n]+)/.exec(prompt)?.[1] ?? ''
       const fixture = vision.get(filename)
-      if (!fixture) return textResponse(`No vision fixture for ${filename}`, 500)
-      let output: Extraction
-      if (prompt.startsWith('PASS: verify')) {
+      if (!fixture) return null
+      if (/^PASS:\s*verif/i.test(prompt)) {
         const candidateRaw = /<candidate>([\s\S]*)<\/candidate>/.exec(prompt)?.[1] ?? '{}'
         const candidate = JSON.parse(candidateRaw) as Extraction
-        output = fixture.verify ? fixture.verify(candidate) : candidate
-      } else {
-        output = fixture.extraction
+        return fixture.verify ? fixture.verify(candidate) : candidate
       }
-      return new Response(JSON.stringify({ output_text: JSON.stringify(output) }), {
+      return fixture.extraction
+    }
+    if (url.hostname === 'generativelanguage.googleapis.com' && url.pathname === '/v1beta/models') {
+      return new Response(JSON.stringify({ models: [{ name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (url.hostname === 'generativelanguage.googleapis.com' && url.pathname.endsWith(':generateContent')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { contents?: { parts?: { text?: string }[] }[]; systemInstruction?: { parts?: { text?: string }[] } }
+      const parts = (body.contents ?? []).flatMap((entry) => entry.parts ?? [])
+      const prompt = parts.map((part) => part.text ?? '').find((text) => text.startsWith('PASS:')) ?? parts.map((part) => part.text ?? '').join('\n')
+      let output: unknown = { introText: '' }
+      if (prompt.startsWith('PASS:')) {
+        const extracted = fixtureOutput(prompt)
+        if (!extracted) return textResponse(`No vision fixture for ${prompt.slice(0, 80)}`, 500)
+        output = extracted
+      }
+      return new Response(JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(output) }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 20, totalTokenCount: 40 },
+        modelVersion: 'gemini-3.1-flash-lite',
+        responseId: 'stub-gemini',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (url.hostname === 'api.groq.com' && url.pathname === '/openai/v1/models') {
+      return new Response(JSON.stringify({ data: [{ id: 'qwen/qwen3.8-27b' }, { id: 'openai/gpt-oss-20b' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (url.hostname === 'api.groq.com' && url.pathname === '/openai/v1/chat/completions') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: { role?: string; content?: string | { type?: string; text?: string }[] }[] }
+      const prompt = (body.messages ?? [])
+        .flatMap((entry) => (Array.isArray(entry.content) ? entry.content : []))
+        .filter((part) => part.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text ?? '')
+        .find((text) => text.startsWith('PASS:')) ?? ''
+      let output: unknown = { introText: '' }
+      if (prompt.startsWith('PASS:')) {
+        const extracted = fixtureOutput(prompt)
+        if (!extracted) return textResponse(`No Groq vision fixture for ${prompt.slice(0, 80)}`, 500)
+        output = extracted
+      }
+      return new Response(JSON.stringify({
+        id: 'stub-groq',
+        model: 'qwen/qwen3.8-27b',
+        choices: [{ message: { role: 'assistant', content: JSON.stringify(output) }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 20, completion_tokens: 20, total_tokens: 40 },
+      }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          'x-ratelimit-limit-requests': '100',
+          'x-ratelimit-limit-tokens': '8000',
+          'x-ratelimit-remaining-requests': '99',
+          'x-ratelimit-remaining-tokens': '7900',
+        },
       })
     }
     if (url.hostname === 'wa.test' && url.pathname === '/send') {
@@ -183,9 +235,14 @@ beforeAll(async () => {
   expect(settings.status).toBe(200)
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   vision.clear()
   sites = () => null
+  // Test isolation: each scenario starts in a fresh free-capacity window so
+  // the conservative per-minute router caps do not carry across scenarios.
+  await run(db(), 'DELETE FROM ai_provider_usage')
+  await run(db(), "UPDATE ai_providers SET status = 'available', status_reason = NULL, blocked_until = NULL, quota_reset_at = NULL, last_error = NULL, last_error_at = NULL")
+  await run(db(), "UPDATE ai_router_state SET active_provider = 'none' WHERE id = 'default'")
 })
 
 afterAll(async () => {
@@ -1003,7 +1060,7 @@ describe('Prompt 23 screenshot intelligence acceptance tests', () => {
     expect((await routesFor('owner').fetch(new Request(`${origin}/leads/screenshot-intake`, { method: 'POST', headers: { Origin: 'https://evil.example' }, body: buildForm() }), baseEnv(), executionContext)).status).toBe(403)
 
     // Vision unavailable: screenshot is stored, marked retry_required, and creates no invented leads.
-    const unavailableEnv = { ...baseEnv(), AI_PROVIDER: 'rules', OPENAI_API_KEY: '' }
+    const unavailableEnv = { ...baseEnv(), GOOGLE_GEMINI_KEY: '', GROQ_API_KEY: '', GEMINI_FREE_TIER_CONFIRMED: '', GROQ_FREE_TIER_CONFIRMED: '' }
     const form = new FormData()
     form.append('files', pngFile('retry-vision.png'))
     const upload = await routesFor('owner').fetch(new Request(`${origin}/leads/screenshot-intake`, { method: 'POST', headers: { Origin: origin }, body: form }), unavailableEnv, executionContext)

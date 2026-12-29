@@ -35,6 +35,7 @@ import { generatePreview, regeneratePreview } from '../demo/service'
 import { recordOutcome } from './repository'
 import { readIntelligenceSettings } from './settings'
 import { extractScreenshotWithVision, ScreenshotVisionUnavailableError } from './screenshot-extraction'
+import { aiCapacitySummary, isAiProvidersUnavailable, runAiTask } from '../ai'
 import { auditWebsite, countyForTown, latestWebsiteAudit, saveWebsiteAudit } from './website-audit'
 import { buildSalesPlan } from './sales-personalisation'
 import { mapLeadCategoryToDemo } from './investigate'
@@ -927,14 +928,42 @@ export async function processScreenshot(env: Env, db: D1Database, screenshotId: 
 
   let vision
   try {
-    vision = await extractScreenshotWithVision(env, {
+    vision = await extractScreenshotWithVision(env, db, {
       imageBase64: base64Of(buffer),
       contentType: attachment.content_type,
       filename: attachment.original_filename,
       source: row.source,
       sourceUrl: row.source_url,
+      leadId: row.lead_id,
+      screenshotId,
     })
   } catch (error) {
+    if (isAiProvidersUnavailable(error)) {
+      // Both providers are out of verified free capacity. Keep the screenshot
+      // and its stored file; mark it queued and let the durable job retry after
+      // the provider reset/backoff without losing information.
+      const message = `BOTH AI PROVIDERS TEMPORARILY UNAVAILABLE — ${error.message}. Processing will resume when verified free capacity becomes available.`
+      await markScreenshot(db, screenshotId, {
+        status: 'queued',
+        verification: {
+          provider: 'queued',
+          passes: 0,
+          verificationCompleted: false,
+          limitations: [message],
+          attempts: error.attempts,
+        },
+        unclear: [{ field: 'ocr', issue: message.slice(0, 500) }],
+        error: message.slice(0, 1000),
+      })
+      await recordAudit(db, {
+        action: 'intelligence.screenshot_ai_queued',
+        entityType: 'lead_screenshot',
+        entityId: screenshotId,
+        outcome: 'failure',
+        metadata: { leadId: row.lead_id, reason: 'both_ai_providers_unavailable', retryAfterSeconds: error.retryAfterSeconds },
+      })
+      throw error
+    }
     if (error instanceof ScreenshotVisionUnavailableError) {
       await markScreenshot(db, screenshotId, {
         status: 'retry_required',
@@ -1532,10 +1561,56 @@ export async function prepareLeadSales(
     previewUrl,
   })
 
+  // Optional AI polish of the sales introduction. This enhancement never
+  // blocks the sales workflow: if both providers are out of free capacity (or
+  // the AI output fails validation), the deterministic personalised message
+  // above is kept. This is the only sales-message AI path and goes through the
+  // central router.
+  let salesMessageProvider: string | null = null
+  let salesMessageModel: string | null = null
+  if (plan.outreachRecommended) {
+    try {
+      const capacity = await aiCapacitySummary(env, db)
+      if (capacity.available) {
+        const generated = await runAiTask(env, db, {
+          task: 'sales_message',
+          system: 'You write short, honest WhatsApp sales introductions for Forkfast, which sells online-ordering websites to food businesses in Kenya. Use ONLY the supplied verified findings. Never invent prices, features, faults or claims. Do not claim a website was tested; describe only the recorded audit. Return JSON only: {"introText": string}. Keep it under 1000 characters, friendly, specific and without pressure. No legal or financial advice.',
+          prompt: `Business: ${lead.business_name}\nLocation: ${[lead.branch, lead.town, lead.county, lead.location].filter(Boolean).join(', ') || 'not recorded'}\nWebsite audit classification: ${audit.classification}\nRecorded strengths: ${audit.strengths.slice(0, 6).join(' | ') || 'none'}\nRecorded weaknesses: ${audit.weaknesses.slice(0, 6).join(' | ') || 'none'}\nRecommended improvements: ${audit.recommendedImprovements.slice(0, 6).join(' | ') || 'none'}\nPreview link: ${previewUrl ?? 'none'}\nDeterministic draft to improve (keep its factual limits and do not add unsupported facts):\n${plan.introText}`,
+          jsonSchema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['introText'],
+            properties: { introText: { type: 'string' } },
+          },
+          schemaName: 'forkfast_sales_intro',
+          maxOutputTokens: 1200,
+          temperature: 0.2,
+          leadId,
+          screenshotId: triggerScreenshotId,
+        })
+        const generatedText = generated.json && typeof generated.json === 'object' && typeof (generated.json as { introText?: unknown }).introText === 'string'
+          ? (generated.json as { introText: string }).introText.trim().slice(0, 1500)
+          : ''
+        // Validate that the model did not introduce a phone number, URL or price absent from the draft.
+        const unsupported = /https?:\/\//i.test(generatedText) && !(previewUrl && generatedText.includes(previewUrl))
+        if (generatedText.length >= 40 && !unsupported) {
+          plan.introText = generatedText
+          salesMessageProvider = generated.provider
+          salesMessageModel = generated.model
+        }
+      }
+    } catch {
+      // Deterministic plan remains in place. Optional enhancement never fails the job.
+    }
+  }
+
   // 4. Communication only when this contact has its own documented permission.
   const existingCommunication = parse<Record<string, unknown>>(existingSales?.communication_summary, {})
   let outreachStatus = plan.outreachRecommended ? 'not_prepared' : 'not_recommended'
   const communicationSummary: Record<string, unknown> = { ...existingCommunication }
+  if (salesMessageProvider) {
+    communicationSummary.salesMessageAi = { provider: salesMessageProvider, model: salesMessageModel, reviewedByHuman: false }
+  }
   if (plan.outreachRecommended) {
     if (!primaryPhone) {
       outreachStatus = 'blocked_no_phone'

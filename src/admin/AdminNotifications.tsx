@@ -6,7 +6,7 @@ import { adminGet } from './lib/api'
 
 interface AdminEvent {
   id: string
-  type: 'enquiry' | 'purchase' | 'payment'
+  type: 'enquiry' | 'purchase' | 'payment' | 'maintenance'
   title: string
   detail: string
   at: string

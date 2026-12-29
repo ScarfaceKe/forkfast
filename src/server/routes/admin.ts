@@ -253,9 +253,10 @@ routes.post('/auth/logout', requireSameOrigin, async (c) => {
 // browser de-duplicate, so the same event never plays twice.
 routes.get('/notifications', async (c) => {
   const db = requireDb(c.env)
-  const [leads, purchases] = await Promise.all([
+  const [leads, purchases, maintenance] = await Promise.all([
     all<any>(db, "SELECT id, business_name, category, created_at FROM leads WHERE (created_by IS NULL OR created_by != 'system') ORDER BY created_at DESC LIMIT 15"),
     all<any>(db, 'SELECT id, business_name, status, amount_minor, currency, created_at FROM website_purchases ORDER BY created_at DESC LIMIT 15'),
+    all<any>(db, 'SELECT id, subject, status, created_at FROM assistance_requests ORDER BY created_at DESC LIMIT 15'),
   ])
   const events = [
     ...leads.map((row) => ({
@@ -269,6 +270,13 @@ routes.get('/notifications', async (c) => {
       id: `purchase:${row.id}`,
       type: row.status === 'paid' ? ('payment' as const) : ('purchase' as const),
       title: row.status === 'paid' ? `Payment confirmed: ${row.business_name}` : `New purchase: ${row.business_name}`,
+      detail: row.status ?? '',
+      at: row.created_at as string,
+    })),
+    ...maintenance.map((row) => ({
+      id: `maintenance:${row.id}`,
+      type: 'maintenance' as const,
+      title: `New maintenance request: ${row.subject}`,
       detail: row.status ?? '',
       at: row.created_at as string,
     })),

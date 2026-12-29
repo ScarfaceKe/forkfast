@@ -670,7 +670,7 @@ export async function applyEvent(
   })
   if (!stored) return { processed: false, duplicate: true, type: event.type, action: 'duplicate' }
 
-  if (event.type === 'inbound') return recordInbound(db, provider, event)
+  if (event.type === 'inbound') return recordInbound(env, db, provider, event)
   if (event.type === 'unsubscribe') {
     if (event.message?.from) {
       await addSuppression(db, event.message.from, 'unsubscribe', { source: `${provider}:webhook`, note: 'Provider unsubscribe event.' })
@@ -724,6 +724,7 @@ export async function applyEvent(
 }
 
 async function recordInbound(
+  env: Env,
   db: D1Database,
   provider: string,
   event: NormalisedEvent,
@@ -835,6 +836,64 @@ async function recordInbound(
       entityId: conversation.lead_id,
       metadata: { provider, conversationId: conversation.id, messageId: received.id },
     })
+  }
+
+  // Optional AI-assisted reply candidate generation with deterministic fallback.
+  // Candidates are stored as a draft for administrator review; nothing is sent.
+  try {
+    const lead = await getLead(db, conversation.lead_id)
+    const verifiedFacts: string[] = []
+    const verifiedProducts: { name: string; price?: string }[] = []
+    if (lead?.businessName) verifiedFacts.push(`Business name: ${lead.businessName}`)
+    if (lead?.category) verifiedFacts.push(`Category: ${lead.category}`)
+    if (lead?.location) verifiedFacts.push(`Location: ${lead.location}`)
+    if (lead?.websiteUrl) verifiedFacts.push(`Website: ${lead.websiteUrl}`)
+    if (lead?.offeringLabels?.length) {
+      verifiedFacts.push(`Products/services: ${lead.offeringLabels.join(', ')}`)
+      for (const name of lead.offeringLabels) verifiedProducts.push({ name })
+    }
+    const approvedReport = await first<{ sections: string }>(db, "SELECT sections FROM research_reports WHERE lead_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1", conversation.lead_id)
+    if (approvedReport?.sections) {
+      try {
+        const sections = JSON.parse(approvedReport.sections) as { businessOverview?: { name?: string; location?: string; products?: string[] } }
+        const overview = sections.businessOverview ?? {}
+        if (overview.name) verifiedFacts.push(`Verified business name: ${overview.name}`)
+        if (overview.location) verifiedFacts.push(`Verified location: ${overview.location}`)
+        for (const product of overview.products ?? []) {
+          if (product && !verifiedProducts.some((entry) => entry.name === product)) verifiedProducts.push({ name: product })
+          if (product) verifiedFacts.push(`Product: ${product}`)
+        }
+      } catch {
+        // Ignore malformed report.
+      }
+    }
+    const reply = await generateEmailReplyCandidatesWithAi(env, db, {
+      inboundText: inbound.text,
+      businessName: lead?.businessName ?? 'your business',
+      classification: classifier.classification,
+      subject: inbound.subject,
+      businessFacts: verifiedFacts,
+      products: verifiedProducts,
+    })
+    const selected = reply.candidates[reply.selectedIndex] ?? reply.candidates[0]
+    if (selected) {
+      const settings = await readEmailSettings(db)
+      const draftSubject = inbound.subject ? (inbound.subject.startsWith('Re:') ? inbound.subject : `Re: ${inbound.subject}`) : conversation.subject
+      await insertMessage(db, {
+        conversationId: conversation.id,
+        direction: 'outbound',
+        status: 'draft',
+        fromEmail: settings.fromEmail,
+        toEmail: from,
+        subject: headerSafe(draftSubject),
+        bodyText: selected,
+        bodyHtml: emailTextToHtml(selected),
+        aiGenerated: true,
+        authorAdminId: null,
+      })
+    }
+  } catch {
+    // Inbound handling must not fail because AI generation failed.
   }
 
   await recordAudit(db, {

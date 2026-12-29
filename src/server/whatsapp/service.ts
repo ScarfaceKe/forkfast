@@ -442,6 +442,37 @@ export async function processInbound(env: Env, db: D1Database, input: {
   const settings = await repo.getAutomationSettings(db)
   const lead = await getLead(db, leadId)
   const previewUrl = await previewUrlForLead(env, db, leadId)
+
+  // Gather verified business facts and real product details from the lead and
+  // any approved research report. Only recorded facts are passed; nothing is
+  // invented. Prices are included only when a report records them.
+  const verifiedFacts: string[] = []
+  if (lead?.businessName) verifiedFacts.push(`Business name: ${lead.businessName}`)
+  if (lead?.category) verifiedFacts.push(`Category: ${lead.category}`)
+  if (lead?.location) verifiedFacts.push(`Location: ${lead.location}`)
+  if (lead?.town) verifiedFacts.push(`Town: ${lead.town}`)
+  if (lead?.county) verifiedFacts.push(`County: ${lead.county}`)
+  if (lead?.websiteUrl) verifiedFacts.push(`Website: ${lead.websiteUrl}`)
+  if (lead?.offeringLabels?.length) verifiedFacts.push(`Products/services: ${lead.offeringLabels.join(', ')}`)
+  const verifiedProducts: { name: string; price?: string }[] = (lead?.offeringLabels ?? []).map((name) => ({ name }))
+  const approvedReport = await first<{ sections: string }>(db, "SELECT sections FROM research_reports WHERE lead_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1", leadId)
+  if (approvedReport?.sections) {
+    try {
+      const sections = JSON.parse(approvedReport.sections) as { businessOverview?: { name?: string; location?: string; products?: string[] } }
+      const overview = sections.businessOverview ?? {}
+      if (overview.name) verifiedFacts.push(`Verified business name: ${overview.name}`)
+      if (overview.location) verifiedFacts.push(`Verified location: ${overview.location}`)
+      for (const product of overview.products ?? []) {
+        if (product && !verifiedProducts.some((entry) => entry.name === product)) {
+          verifiedProducts.push({ name: product })
+        }
+        if (product && !verifiedFacts.includes(`Product: ${product}`)) verifiedFacts.push(`Product: ${product}`)
+      }
+    } catch {
+      // Ignore malformed report; deterministic fallback still applies.
+    }
+  }
+
   const candidates = await generateReplyCandidatesWithAi(env, db, {
     inboundText: input.body ?? '',
     history: await repo.messagesForConversation(db, conversation.id),
@@ -450,6 +481,8 @@ export async function processInbound(env: Env, db: D1Database, input: {
     previewUrl,
     stage,
     classification: classifier.classification,
+    businessFacts: verifiedFacts,
+    products: verifiedProducts,
   })
   await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, candidates.candidates[candidates.selectedIndex], candidates.reasoning, false)
 

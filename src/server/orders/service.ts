@@ -8,7 +8,7 @@ import type { Env } from '../env'
 import { initiateStkPush } from '../megapay/adapter'
 import * as megapayService from '../megapay/service'
 import * as customization from './customization'
-import { priceSelection, type BuilderGroup, type SelectionSnapshot } from '../../shared/builder'
+import { priceSelection, type BuilderGroup, type HalfSelections, type SelectionSnapshot } from '../../shared/builder'
 
 export interface MenuOption {
   name: string
@@ -28,6 +28,7 @@ export interface MenuItemDto {
   available: boolean
   sortOrder: number
   builderType: string
+  discountPercent: number
   /** Resolved customisation groups for this product (public menu only). */
   groups?: BuilderGroup[]
   builderSimple?: boolean
@@ -114,6 +115,7 @@ function mapItem(row: any): MenuItemDto {
     available: row.available === 1,
     sortOrder: Number(row.sort_order ?? 0),
     builderType: row.builder_type ?? 'auto',
+    discountPercent: Number(row.discount_percent ?? 0),
   }
 }
 
@@ -288,8 +290,8 @@ export async function createMenuItem(db: D1Database, websiteId: string, body: Re
   const now = nowIso()
   await run(
     db,
-    `INSERT INTO restaurant_menu_items (id, website_id, name, description, category, price_minor, image_url, variants, extras, available, sort_order, builder_type, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO restaurant_menu_items (id, website_id, name, description, category, price_minor, image_url, variants, extras, available, sort_order, builder_type, discount_percent, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, websiteId, name,
     typeof body.description === 'string' ? body.description.trim().slice(0, 1000) || null : null,
     typeof body.category === 'string' ? body.category.trim().slice(0, 80) || null : null,
@@ -300,6 +302,7 @@ export async function createMenuItem(db: D1Database, websiteId: string, body: Re
     body.available === false ? 0 : 1,
     Number.isFinite(Number(body.sortOrder)) ? Math.round(Number(body.sortOrder)) : 0,
     typeof body.builderType === 'string' ? body.builderType.slice(0, 20) : 'auto',
+    Number.isFinite(Number(body.discountPercent)) ? Math.max(0, Math.min(90, Math.round(Number(body.discountPercent)))) : 0,
     now, now,
   )
   return mapItem(await first<any>(db, 'SELECT * FROM restaurant_menu_items WHERE id = ? AND website_id = ?', id, websiteId))
@@ -327,7 +330,12 @@ export async function updateMenuItem(db: D1Database, websiteId: string, itemId: 
   if (body.extras !== undefined) { sets.push('extras = ?'); params.push(JSON.stringify(normaliseOptions(body.extras))) }
   if (body.available !== undefined) { sets.push('available = ?'); params.push(body.available ? 1 : 0) }
   if (body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))) { sets.push('sort_order = ?'); params.push(Math.round(Number(body.sortOrder))) }
-  if (typeof body.builderType === 'string' && ['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'cake', 'drink', 'generic'].includes(body.builderType)) { sets.push('builder_type = ?'); params.push(body.builderType) }
+  if (typeof body.builderType === 'string' && ['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'chicken', 'fish', 'bbq', 'cake', 'drink', 'dessert', 'hotdog', 'fries', 'sandwich', 'meal', 'generic'].includes(body.builderType)) { sets.push('builder_type = ?'); params.push(body.builderType) }
+  if (body.discountPercent !== undefined) {
+    const pct = Number(body.discountPercent)
+    if (!Number.isFinite(pct) || pct < 0 || pct > 90) throw new ApiError(422, 'validation_failed', 'Discount must be between 0 and 90 percent.')
+    sets.push('discount_percent = ?'); params.push(Math.round(pct))
+  }
   if (!sets.length) return mapItem(existing)
   sets.push('updated_at = ?'); params.push(nowIso(), itemId, websiteId)
   await run(db, `UPDATE restaurant_menu_items SET ${sets.join(', ')} WHERE id = ? AND website_id = ?`, ...params)
@@ -346,6 +354,7 @@ export interface OrderItemInput {
   extras?: string[]
   selectedOptions?: string[]
   fields?: Record<string, string>
+  halves?: HalfSelections
 }
 
 export interface CreateOrderInput {
@@ -414,9 +423,11 @@ export async function createOrder(db: D1Database, websiteId: string, input: Crea
     const bundle = await customization.resolveProductBundle(db, websiteId, item, category)
     const selectedIds = Array.isArray(raw.selectedOptions) ? raw.selectedOptions.map(String) : []
     const fields = raw.fields && typeof raw.fields === 'object' ? raw.fields : {}
-    let builderUnit = priceSelection({ priceMinor: 0, groups: bundle.groups }, selectedIds, fields)
+    const halves = raw.halves && typeof raw.halves === 'object' && !Array.isArray(raw.halves) ? raw.halves : {}
+    const preDiscount = item.priceMinor + variants.reduce((s, v) => s + v.priceMinor, 0) + extras.reduce((s, e) => s + e.priceMinor, 0)
+    let builderUnit = priceSelection({ priceMinor: preDiscount, groups: bundle.groups, discountPercent: item.discountPercent }, selectedIds, fields, halves)
     if (!builderUnit.ok) throw new ApiError(422, 'validation_failed', builderUnit.error ?? `Invalid customisation for ${item.name}.`)
-    const unitMinor = item.priceMinor + variants.reduce((s, v) => s + v.priceMinor, 0) + extras.reduce((s, e) => s + e.priceMinor, 0) + builderUnit.unitMinor
+    const unitMinor = builderUnit.unitMinor
     const lineMinor = unitMinor * quantity
     subtotalMinor += lineMinor
     lines.push({ item, quantity, variants, extras, unitMinor, lineMinor, customizations: builderUnit.snapshot, builderType: bundle.simple ? 'simple' : bundle.builderType })

@@ -1967,4 +1967,25 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE restaurant_order_items ADD COLUMN builder_type TEXT`,
     ],
   },
+  {
+    version: 24,
+    name: 'pizza_half_and_half',
+    statements: [
+      // Marks a select group as splittable into a left half and a right half.
+      `ALTER TABLE restaurant_customization_groups ADD COLUMN half_and_half INTEGER NOT NULL DEFAULT 0 CHECK (half_and_half IN (0, 1))`,
+    ],
+  },
+  {
+    version: 25,
+    name: 'animated_food_builder',
+    statements: [
+      // Weight-priced groups treat option price as price per kg.
+      `ALTER TABLE restaurant_customization_groups ADD COLUMN pricing_mode TEXT NOT NULL DEFAULT 'fixed'`,
+      // Visual layer order and portion weight for each option.
+      `ALTER TABLE restaurant_customization_options ADD COLUMN layer_order INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE restaurant_customization_options ADD COLUMN weight_grams INTEGER NOT NULL DEFAULT 0`,
+      // Optional product-level discount applied after option pricing.
+      `ALTER TABLE restaurant_menu_items ADD COLUMN discount_percent INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]

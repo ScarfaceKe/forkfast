@@ -408,6 +408,7 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
               <span className="text-xs text-gray-500">{item.variants.length} variant(s), {item.extras.length} extra(s)</span>
               <button className="text-xs border px-2 py-1 rounded" onClick={() => updateItem(item.id, { available: !item.available })}>{item.available ? 'Available' : 'Unavailable'}</button>
               <button className="text-xs border px-2 py-1 rounded" onClick={() => { const p = window.prompt('New price in KSh', String(item.priceMinor / 100)); if (p) updateItem(item.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
+              <button className="text-xs border px-2 py-1 rounded" onClick={() => { const p = window.prompt('Product discount percent (0-90)', String(item.discountPercent || 0)); if (p !== null) updateItem(item.id, { discountPercent: Number(p) }) }}>Discount{item.discountPercent ? ' (' + item.discountPercent + '%)' : ''}</button>
               <label className="text-xs border px-2 py-1 rounded cursor-pointer">
                 Upload image
                 <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadImage(item.id, f); e.currentTarget.value = '' }} />
@@ -565,8 +566,8 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
   const base = `/api/public/customers/websites/${websiteId}`
   const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
   const [groups, setGroups] = useState<any[]>([])
-  const [newGroup, setNewGroup] = useState({ name: '', multiple: true, maxSelect: 4, required: false })
-  const [newOption, setNewOption] = useState<Record<string, { name: string; price: string }>>({})
+  const [newGroup, setNewGroup] = useState({ name: '', multiple: true, maxSelect: 4, required: false, halfAndHalf: false, pricingMode: 'fixed' })
+  const [newOption, setNewOption] = useState<Record<string, { name: string; price: string; layerOrder: string; weightGrams: string }>>({})
   const [configs, setConfigs] = useState<Record<string, { builderType: string; groupIds: string[] }>>({})
   const [message, setMessage] = useState('')
   const call = async (path: string, init: RequestInit = {}) => {
@@ -589,9 +590,9 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
   const addGroup = async () => {
     try {
       await call('/customization-groups', { method: 'POST', body: JSON.stringify({
-        name: newGroup.name, multiple: newGroup.multiple, maxSelect: newGroup.maxSelect, required: newGroup.required,
+        name: newGroup.name, multiple: newGroup.multiple, maxSelect: newGroup.maxSelect, required: newGroup.required, halfAndHalf: newGroup.halfAndHalf, pricingMode: newGroup.pricingMode,
       }) })
-      setNewGroup({ name: '', multiple: true, maxSelect: 4, required: false }); setMessage('Customisation group saved.'); await load()
+      setNewGroup({ name: '', multiple: true, maxSelect: 4, required: false, halfAndHalf: false, pricingMode: 'fixed' }); setMessage('Customisation group saved.'); await load()
     } catch (e: any) { setMessage(e.message) }
   }
   const removeGroup = async (id: string) => {
@@ -599,9 +600,22 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
   }
   const addOption = async (groupId: string) => {
     try {
-      const draft = newOption[groupId] || { name: '', price: '' }
-      await call(`/customization-groups/${groupId}/options`, { method: 'POST', body: JSON.stringify({ name: draft.name, priceMinor: Math.round(Number(draft.price || 0) * 100) }) })
-      setNewOption({ ...newOption, [groupId]: { name: '', price: '' } }); setMessage('Option saved.'); await load()
+      const draft = newOption[groupId] || { name: '', price: '', layerOrder: '', weightGrams: '' }
+      await call(`/customization-groups/${groupId}/options`, { method: 'POST', body: JSON.stringify({
+        name: draft.name, priceMinor: Math.round(Number(draft.price || 0) * 100),
+        layerOrder: Number(draft.layerOrder || 0), weightGrams: Number(draft.weightGrams || 0),
+      }) })
+      setNewOption({ ...newOption, [groupId]: { name: '', price: '', layerOrder: '', weightGrams: '' } }); setMessage('Option saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const uploadOptionImage = async (optionId: string, file: File) => {
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`${base}/customization-options/${optionId}/image`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+      const body: any = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(body?.error?.message || 'Image upload failed.')
+      setMessage('Option image uploaded.'); await load()
     } catch (e: any) { setMessage(e.message) }
   }
   const updateOption = async (optionId: string, patch: Record<string, unknown>) => {
@@ -632,6 +646,8 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
         <div className="flex flex-wrap gap-2 items-center text-sm">
           <label className="flex items-center gap-1"><input type="checkbox" checked={newGroup.multiple} onChange={e => setNewGroup({ ...newGroup, multiple: e.target.checked })} /> Multiple choices</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={newGroup.required} onChange={e => setNewGroup({ ...newGroup, required: e.target.checked })} /> Required</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={newGroup.halfAndHalf} onChange={e => setNewGroup({ ...newGroup, halfAndHalf: e.target.checked })} /> Half &amp; half (pizza)</label>
+          <label className="flex items-center gap-1">Pricing <select className="border p-1 rounded" value={newGroup.pricingMode} onChange={e => setNewGroup({ ...newGroup, pricingMode: e.target.value })}><option value="fixed">Fixed price</option><option value="weight">Price per kg (weight)</option></select></label>
           <label className="flex items-center gap-1">Max <input className="border p-1 rounded w-16" type="number" min={1} value={newGroup.maxSelect} onChange={e => setNewGroup({ ...newGroup, maxSelect: Number(e.target.value) })} /></label>
           <button className="bg-green-600 text-white px-3 py-2 rounded" onClick={addGroup}>Add group</button>
         </div>
@@ -641,23 +657,31 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
           <div key={g.id} className="border rounded p-3">
             <div className="flex items-center gap-2 mb-2">
               <strong>{g.name}</strong>
-              <span className="text-xs text-gray-500">{g.multiple ? 'multiple' : 'single'}{g.required ? ' · required' : ''} · max {g.maxSelect}</span>
+              <span className="text-xs text-gray-500">{g.multiple ? 'multiple' : 'single'}{g.required ? ' · required' : ''}{g.halfAndHalf ? ' · half & half' : ''}{g.pricingMode === 'weight' ? ' · price per kg' : ''} · max {g.maxSelect}</span>
+              <button className="text-xs border px-2 py-0.5 rounded" onClick={async () => { try { await call(`/customization-groups/${g.id}`, { method: 'PATCH', body: JSON.stringify({ halfAndHalf: !g.halfAndHalf }) }); setMessage('Group updated.'); await load() } catch (e: any) { setMessage(e.message) } }}>{g.halfAndHalf ? 'Disable half & half' : 'Enable half & half'}</button>
+              <button className="text-xs border px-2 py-0.5 rounded" onClick={async () => { try { await call(`/customization-groups/${g.id}`, { method: 'PATCH', body: JSON.stringify({ pricingMode: g.pricingMode === 'weight' ? 'fixed' : 'weight' }) }); setMessage('Group updated.'); await load() } catch (e: any) { setMessage(e.message) } }}>{g.pricingMode === 'weight' ? 'Use fixed price' : 'Price per kg'}</button>
               <button className="ml-auto text-xs text-red-600" onClick={() => removeGroup(g.id)}>Delete group</button>
             </div>
             <div className="grid gap-1">
               {(g.options || []).map((o: any) => (
                 <div key={o.id} className="flex flex-wrap items-center gap-2 text-sm border-b pb-1">
+                  {o.imageUrl && <img src={o.imageUrl} alt={o.name} className="w-8 h-8 object-cover rounded" />}
                   <span>{o.name}</span>
-                  <span className="text-gray-600">KSh {(o.priceMinor / 100).toLocaleString()}</span>
-                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => { const p = window.prompt('New option price in KSh', String(o.priceMinor / 100)); if (p !== null) updateOption(o.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
+                  <span className="text-gray-600">KSh {(o.priceMinor / 100).toLocaleString()}{g.pricingMode === 'weight' ? '/kg' : ''}{o.weightGrams ? ` · ${o.weightGrams} g` : ''}{o.layerOrder ? ` · layer ${o.layerOrder}` : ''}</span>
+                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => { const p = window.prompt(g.pricingMode === 'weight' ? 'Price per kg in KSh' : 'New option price in KSh', String(o.priceMinor / 100)); if (p !== null) updateOption(o.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
+                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => { const p = window.prompt('Visual layer order (0 first)', String(o.layerOrder || 0)); if (p !== null) updateOption(o.id, { layerOrder: Number(p) }) }}>Layer order</button>
+                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => { const p = window.prompt('Portion weight in grams', String(o.weightGrams || 0)); if (p !== null) updateOption(o.id, { weightGrams: Number(p) }) }}>Weight (g)</button>
+                  <label className="text-xs border px-2 py-0.5 rounded cursor-pointer">Upload image<input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadOptionImage(o.id, f); e.currentTarget.value = '' }} /></label>
                   <button className="text-xs border px-2 py-0.5 rounded" onClick={() => updateOption(o.id, { available: !o.available })}>{o.available ? 'Available' : 'Unavailable'}</button>
                   <button className="text-xs text-red-600" onClick={() => removeOption(o.id)}>Remove</button>
                 </div>
               ))}
             </div>
-            <div className="flex gap-2 mt-2">
-              <input className="border p-1 rounded text-sm" placeholder="Option name" value={(newOption[g.id]?.name) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { price: '' }), name: e.target.value } })} />
-              <input className="border p-1 rounded text-sm w-24" placeholder="Price KSh" value={(newOption[g.id]?.price) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { name: '' }), price: e.target.value } })} />
+            <div className="flex flex-wrap gap-2 mt-2">
+              <input className="border p-1 rounded text-sm" placeholder="Option name" value={(newOption[g.id]?.name) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { price: '', layerOrder: '', weightGrams: '' }), name: e.target.value } })} />
+              <input className="border p-1 rounded text-sm w-28" placeholder={g.pricingMode === 'weight' ? 'Price per kg KSh' : 'Price KSh'} value={(newOption[g.id]?.price) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { name: '', layerOrder: '', weightGrams: '' }), price: e.target.value } })} />
+              <input className="border p-1 rounded text-sm w-20" placeholder="Layer order" value={(newOption[g.id]?.layerOrder) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { name: '', price: '', weightGrams: '' }), layerOrder: e.target.value } })} />
+              <input className="border p-1 rounded text-sm w-20" placeholder="Weight g" value={(newOption[g.id]?.weightGrams) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { name: '', price: '', layerOrder: '' }), weightGrams: e.target.value } })} />
               <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => addOption(g.id)}>Add option</button>
             </div>
           </div>
@@ -672,7 +696,7 @@ function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; to
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <strong>{item.name}</strong>
                 <select className="border p-1 rounded" value={cfg.builderType} onChange={e => setConfigs({ ...configs, [item.id]: { ...cfg, builderType: e.target.value } })}>
-                  {['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'cake', 'drink', 'generic'].map((t) => <option key={t} value={t}>{t}</option>)}
+                  {['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'chicken', 'fish', 'bbq', 'cake', 'drink', 'dessert', 'hotdog', 'fries', 'sandwich', 'meal', 'generic'].map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
                 <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => saveProductBuilder(item.id)}>Save</button>
               </div>

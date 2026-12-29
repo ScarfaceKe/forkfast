@@ -227,6 +227,7 @@ async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
       extras: item.extras,
       builderType: item.builderType,
       builderSimple: item.builderSimple,
+      discountPercent: item.discountPercent ?? 0,
       groups: item.groups,
     })),
     orderSettings: settings,

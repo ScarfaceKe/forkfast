@@ -11,6 +11,7 @@ import { clientAddress, consumeRateLimit } from '../auth/rate-limit'
 import { findLiveSiteByRef } from '../customers/live'
 import { ensureMenuSeeded, getOrderSettings, menuForPublic, createOrder, getOrder, initiateOrderPayment } from '../orders/service'
 import type { CreateOrderInput } from '../orders/service'
+import { resolveSelectionInput } from '../../shared/builder'
 
 export function createPublicSiteOrderRoutes() {
   const routes = new Hono<{ Bindings: Env }>()
@@ -62,16 +63,18 @@ export function createPublicSiteOrderRoutes() {
       deliveryAddress: body.deliveryAddress ? String(body.deliveryAddress) : null,
       deliveryArea: body.deliveryArea ? String(body.deliveryArea) : null,
       notes: body.notes ? String(body.notes) : null,
-      items: (Array.isArray(body.items) ? body.items : []).map((entry: any) => ({
-        menuItemId: String(entry?.menuItemId ?? ''),
-        quantity: Number(entry?.quantity ?? 0),
-        variants: Array.isArray(entry?.variants) ? entry.variants.map(String) : [],
-        extras: Array.isArray(entry?.extras) ? entry.extras.map(String) : [],
-        selectedOptions: Array.isArray(entry?.selectedOptions) ? entry.selectedOptions.map(String) : [],
-        fields: entry?.fields && typeof entry.fields === 'object' && !Array.isArray(entry.fields)
-          ? Object.fromEntries(Object.entries(entry.fields).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]))
-          : {},
-      })),
+      items: (Array.isArray(body.items) ? body.items : []).map((entry: any) => {
+        const selection = resolveSelectionInput(entry)
+        return {
+          menuItemId: String(entry?.menuItemId ?? ''),
+          quantity: Number(entry?.quantity ?? 0),
+          variants: Array.isArray(entry?.variants) ? entry.variants.map(String) : [],
+          extras: Array.isArray(entry?.extras) ? entry.extras.map(String) : [],
+          selectedOptions: selection.optionIds,
+          fields: selection.fields,
+          halves: selection.halves,
+        }
+      }),
     }
     const result = await createOrder(db, site.websiteId, input)
     return jsonOk({

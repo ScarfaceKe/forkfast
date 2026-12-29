@@ -35,6 +35,7 @@ export interface SiteMenuItem {
   extras: SiteMenuOption[]
   builderType?: string
   builderSimple?: boolean
+  discountPercent?: number
   groups?: BuilderGroup[]
 }
 
@@ -248,6 +249,11 @@ const BUILDER_CSS = `
 .builder-msg{min-height:18px;font-size:13px;color:var(--tomato-ink,#b3261e);margin-bottom:8px}
 .builder-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--forest);color:#fff;padding:12px 18px;border-radius:999px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:120;box-shadow:0 12px 24px -12px rgba(0,0,0,.5)}
 .builder-toast.show{opacity:1;transform:translate(-50%,0)}
+.half-toggle{display:flex;gap:8px;margin-top:12px}
+.half-option{display:flex;flex-direction:column;gap:8px;cursor:default}
+.half-actions{display:flex;gap:6px;width:100%}
+.half-btn{flex:1;min-height:36px;border:1.5px solid var(--line-strong);border-radius:10px;background:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:var(--ink);padding:0 6px}
+.half-btn.selected{background:var(--forest);border-color:var(--forest);color:#fff}
 .cart-sheet .cart-line{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
 .cart-thumb{width:54px;height:54px;border-radius:12px;object-fit:cover;flex:none;background:var(--card)}
 .cart-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -263,6 +269,100 @@ const BUILDER_CSS = `
 .builder-field input,.builder-field select{width:100%;height:44px;border:1.5px solid var(--line-strong);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
 .demo-note{background:var(--sun);color:var(--ink);border-radius:12px;padding:12px 14px;font-size:14px;font-weight:600;margin:12px 0 0}
 @media(min-width:640px){.builder-overlay{align-items:center;padding:24px}.builder-sheet{border-radius:24px;padding-bottom:22px}.group-tabs{margin:16px 0 0;padding:0}}
+.builder-tagline{margin:6px 0 0;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--forest)}
+.stage-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}
+.stage-btn{border:1px solid var(--line-strong);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:var(--ink)}
+.stage-summary{width:100%;text-align:center;margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+.visual-stage{position:relative;width:min(74vw,290px);height:min(74vw,290px);display:flex;align-items:center;justify-content:center;margin:4px auto 0}
+.visual-stage .visual-overlay{position:absolute;inset:0;pointer-events:none;z-index:6}
+.vl{position:relative;animation:vl-in .38s cubic-bezier(.22,1,.36,1) both}
+.vl.anim-out{animation:vl-out .24s ease-in both}
+.vl img.vl-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:inherit;pointer-events:none}
+@keyframes vl-in{from{opacity:0;transform:translateY(-18px) scale(.86)}to{opacity:1;transform:none}}
+@keyframes vl-out{to{opacity:0;transform:translateY(-12px) scale(.8)}}
+@keyframes popIn{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes pizza-spread{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes ice-drop{from{transform:translateY(-90px) rotate(20deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes wrap-fold{from{transform:scaleY(.2);opacity:0}to{transform:none;opacity:1}}
+@keyframes fill-up{from{transform:scaleY(.08);opacity:.4}to{transform:none;opacity:1}}
+.visual-burger{display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;width:210px}
+.vl-bun-bottom,.vl-bun-top{width:170px;height:42px;border-radius:85px 85px 26px 26px;background:linear-gradient(180deg,#e8a24c,#c87b2a);border:2px solid #b56a21;box-shadow:0 6px 0 #a95f1b}
+.vl-bun-bottom{border-radius:26px 26px 85px 85px;height:32px}
+.vl-patty{width:164px;height:28px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#7b4524,#4a2612);border:2px solid #3a1c0b;margin-top:-6px}
+.vl-cheese{width:172px;height:12px;background:#f5c542;border:2px solid #d9a51f;transform:skewX(-8deg);border-radius:3px;margin-top:-5px;z-index:2;box-shadow:0 2px 0 #b98a19}
+.vl-lettuce{width:178px;height:13px;background:radial-gradient(ellipse at 20% 50%,#58a832,#3c8422);border-radius:50%;margin-top:-5px}
+.vl-tomato{width:162px;height:11px;background:#d94b35;border-radius:50%;margin-top:-4px}
+.vl-onion{width:170px;height:9px;background:repeating-linear-gradient(90deg,#f4e8f7 0 12px,#d7b6e3 12px 18px);border-radius:50%;margin-top:-3px}
+.vl-pickle{width:150px;height:8px;background:#6d9b2c;border-radius:50%;margin-top:-2px}
+.vl-mushroom{width:132px;height:10px;background:#b99b7a;border-radius:50%;margin-top:-2px}
+.vl-egg{width:152px;height:13px;background:#fff;border:3px solid #f2c94c;border-radius:50%;margin-top:-3px}
+.vl-bacon{width:170px;height:9px;background:repeating-linear-gradient(90deg,#a63d2f 0 18px,#f1c0ae 18px 24px);border-radius:4px;margin-top:-2px}
+.vl-sauce{width:150px;height:7px;background:#d9851f;border-radius:50%;margin-top:-2px;box-shadow:0 3px 0 rgba(0,0,0,.08)}
+.vl-extra{width:170px;height:10px;background:#8d6e63;border-radius:50%;margin-top:-2px}
+.vl-ingredient{width:150px;height:10px;background:#c8b08a;border-radius:50%;margin-top:-2px}
+.visual-pizza{position:relative;width:250px;height:250px}
+.vl-pizza-base{position:absolute;inset:8px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f0c27a,#d99a4e);border:6px solid #b8742f;animation:vl-in .38s both}
+.vl-pizza-sauce{position:absolute;inset:26px;border-radius:50%;background:radial-gradient(circle,#c9371f,#a82814);animation:pizza-spread .55s cubic-bezier(.22,1,.36,1) both}
+.vl-pizza-cheese{position:absolute;inset:30px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ffe9a6,#f5c542 65%,#e0ad2e);opacity:.95;animation:pizza-spread .55s .12s both}
+.vl-pizza-topping,.vl-pizza-meat,.vl-pizza-veg,.vl-pizza-extra-cheese{position:absolute;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:7px;font-weight:700;overflow:hidden;box-shadow:0 3px 6px -3px rgba(0,0,0,.4);background:#8b5a2b;color:#fff;animation:popIn .32s both}
+.vl-pizza-topping img,.vl-pizza-meat img,.vl-pizza-veg img,.vl-pizza-extra-cheese img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.vl-pizza-meat{background:#a83b2a}.vl-pizza-veg{background:#4e8c2a}.vl-pizza-extra-cheese{background:#f2cc4a;color:#5a4500}
+.visual-wrap{position:relative;width:150px;height:250px;display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;padding-bottom:42px}
+.vl-wrap-open{position:absolute;inset:10px 20px 20px;border-radius:70px 70px 28px 28px;background:linear-gradient(180deg,#f2d49b,#d8ae68);border:2px solid #bb8b49;transform:rotate(-3deg)}
+.vl-wrap-fold{position:absolute;inset:6px 14px 14px;border-radius:70px 70px 30px 30px;background:linear-gradient(180deg,rgba(242,212,155,.85),#d8ae68);border:2px solid #bb8b49;z-index:1;animation:wrap-fold .5s .2s both}
+.vl-wrap{position:relative;z-index:2;width:104px;min-height:20px;border-radius:50%;margin-top:-4px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#3d2a12;animation:vl-in .34s both;overflow:hidden}
+.vl-wrap-meat{height:26px;background:#8b4a2b;color:#fff}.vl-wrap-cheese{height:10px;background:#f5c542}.vl-wrap-vegetable{height:12px;background:#5a9c34;color:#fff}.vl-wrap-sauce{height:7px;background:#d9851f}.vl-wrap-filling{height:14px;background:#c9a15a}
+.visual-plate-wrap{position:relative;width:min(72vw,260px);height:min(72vw,260px)}
+.vl-plate{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#eef0ec 70%,#e2e6df);box-shadow:0 18px 30px -18px rgba(0,0,0,.35),inset 0 0 0 10px rgba(255,255,255,.65)}
+.vl-platter{position:absolute;inset:0;border-radius:18px;background:linear-gradient(145deg,#a9743c,#7c4f22);box-shadow:0 18px 30px -18px rgba(0,0,0,.4)}
+.vl-plate-item{position:absolute;width:72px;height:72px;border-radius:50%;background:#fff;border:3px solid #fff;box-shadow:0 6px 14px -6px rgba(0,0,0,.45);overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;text-align:center;line-height:1.05;padding:3px;z-index:2}
+.vl-plate-item img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.vl-plate-item span{position:relative;z-index:1;background:rgba(255,255,255,.88);color:var(--ink);border-radius:6px;padding:1px 4px;max-width:100%;overflow-wrap:anywhere}
+.vl-plate-item.slot-main,.vl-plate-item.slot-grill{width:112px;height:112px;left:0;right:0;top:0;bottom:0;margin:auto;z-index:2}
+.vl-plate-item.slot-left{left:-4px;top:82px}.vl-plate-item.slot-right{right:-4px;top:82px}.vl-plate-item.slot-top{left:0;right:0;top:-6px;margin:0 auto}.vl-plate-item.slot-bottom{left:0;right:0;bottom:-6px;margin:0 auto}
+.vl-plate-item.slot-drink{right:-14px;bottom:-6px;background:#e8f4fb}.vl-plate-item.slot-style,.vl-plate-item.slot-label{display:none}
+.vl-fish-main{background:radial-gradient(ellipse at 40% 40%,#c98a4a,#8a5526)!important;color:#fff;border-radius:55% 45% 45% 55%!important}
+.vl-chicken-main{background:radial-gradient(circle at 40% 35%,#d99a3a,#9a5c1b)!important;color:#fff}
+.vl-meat-main{background:radial-gradient(circle at 40% 35%,#b5652f,#6f3515)!important;color:#fff}
+.vl-main-main{background:radial-gradient(circle at 40% 35%,#f0c27a,#c58f4a)!important;color:#fff}
+.visual-cake{display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;width:240px}
+.vl-cake-layer{width:140px;height:30px;border-radius:12px;background:linear-gradient(180deg,#d9a066,#a86a36);border:2px solid #84502a;margin-top:-2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#fff}
+.vl-filling{width:128px;height:8px;border-radius:6px;background:linear-gradient(90deg,#fff3e0,#f3d2a2);border:1px solid #d8b888;margin-top:-1px}
+.vl-frosting{width:150px;height:12px;border-radius:14px 14px 8px 8px;background:linear-gradient(180deg,#fff,#f5d7e0);border:1px solid #e6b9c8;margin-top:-4px;z-index:3}
+.vl-decoration{width:22px;height:22px;border-radius:50%;background:#e05555;margin-top:-6px;z-index:4;box-shadow:0 3px 6px -3px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:7px;color:#fff}
+.vl-inscription{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #d8b888;border-radius:8px;padding:2px 7px;font-size:9px;font-weight:700;color:#7a3b1d;z-index:5;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+.visual-cake-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:240px;height:240px}
+.vl-tier-0{width:140px!important}.vl-tier-1{width:104px!important;height:26px!important}.vl-tier-2{width:74px!important;height:22px!important}
+.visual-glass{position:relative;width:130px;height:230px;border:3px solid #9bb7c4;border-top:0;border-radius:0 0 28px 28px;overflow:hidden;background:linear-gradient(180deg,rgba(255,255,255,.7),rgba(235,245,250,.85));box-shadow:0 14px 24px -14px rgba(0,0,0,.3)}
+.vl-lay{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#fff;animation:fill-up .45s cubic-bezier(.22,1,.36,1) both}
+.vl-liquid{height:72%;background:linear-gradient(180deg,#ffb347,#ff8c1a)}
+.vl-fruit{height:12%;background:#e14b5a}.vl-flavour{height:9%;background:#8a5a3b}.vl-milk{height:10%;background:#fff;color:#6b5a4a}.vl-topping{height:8%;background:#6b3a1e}.vl-garnish{height:6%;background:#3f8f45}.vl-sugar{display:none}
+.vl-ice{position:relative;width:22px;height:22px;border-radius:5px;background:rgba(205,235,255,.95);border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.2);animation:ice-drop .4s both}
+.glass-ice{position:absolute;left:0;right:0;top:48%;bottom:0;z-index:6;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:8px;padding:10px 12px}
+.visual-dessert{position:relative;width:220px;height:230px;display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start}
+.vl-scoopbase,.vl-cup{width:110px;height:120px;border-radius:0 0 48px 48px;background:linear-gradient(180deg,#e8c38a,#c58f4a);border:2px solid #a87535}
+.vl-cone{width:0;height:0;border-left:42px solid transparent;border-right:42px solid transparent;border-top:120px solid #d9a05b}
+.vl-brownie,.vl-cheesecake{width:150px;height:70px;border-radius:12px;background:linear-gradient(180deg,#6b3f22,#3f2412);border:2px solid #2f1a0c}
+.vl-cheesecake{background:linear-gradient(180deg,#fff3c4,#e8c86b);border-color:#c9a84a}
+.vl-pastry{width:160px;height:70px;border-radius:60px 60px 24px 24px;background:linear-gradient(180deg,#e8b56a,#c98d3e);border:2px solid #a8702c}
+.vl-scoop{width:92px;height:62px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#fff2d9,#e8b0c4);border:2px solid #d895ad;margin-top:-18px;z-index:2}
+.vl-dessert-sauce{width:88px;height:10px;border-radius:50%;background:#6b3a1e;margin-top:-4px;z-index:3}
+.vl-dessert-topping{width:86px;height:9px;border-radius:50%;background:#e05555;margin-top:-3px;z-index:3}
+.visual-hotdog,.visual-fries,.visual-sandwich{display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;width:220px}
+.vl-bun-bottom{width:190px;height:34px;border-radius:30px 30px 60px 60px}
+.vl-sausage{width:196px;height:24px;border-radius:999px;background:linear-gradient(180deg,#b5532c,#7d3015);border:2px solid #63240f;margin-top:-4px}
+.vl-topping{width:170px;height:16px;border-radius:50%;background:#c9a15a;margin-top:-4px}
+.vl-fries-base{width:150px;height:150px;border-radius:18px 18px 50px 50px;background:repeating-linear-gradient(90deg,#f2c14e 0 10px,#e0a92f 10px 18px);border:2px solid #c99420;box-shadow:0 10px 20px -10px rgba(0,0,0,.35)}
+.vl-fries-cheese{width:140px;height:16px;border-radius:50%;background:#f5c542;margin-top:-12px;z-index:2}
+.vl-fries-topping{width:130px;height:14px;border-radius:50%;background:#8b4a2b;margin-top:-6px;z-index:2}
+.vl-bread-bottom,.vl-bread-top{width:170px;height:26px;border-radius:18px 18px 8px 8px;background:linear-gradient(180deg,#ecd3a0,#cfa76a);border:2px solid #b28a50}
+.vl-bread-top{border-radius:18px 18px 10px 10px;height:32px;margin-top:-4px}
+.vl-filling{width:168px;height:18px;border-radius:50%;background:#b5532c;border:1px solid #7d3015;margin-top:-4px}
+.vl-vegetable{width:172px;height:13px;border-radius:50%;background:#5a9c34;margin-top:-4px}
+.vl-main{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f0c27a,#c58f4a);box-shadow:0 8px 16px -8px rgba(0,0,0,.4)}
+.vl-shape{position:absolute;left:50%;top:50%;width:110px;height:80px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#6b3f22,#3f2412);transform:translate(-50%,-50%)}
+.vl-reference,.vl-text{display:none}
+@media(prefers-reduced-motion:reduce){.vl,.vl *,.visual-stage *,.builder-sheet{animation:none!important;transition:none!important}}
+@media(max-width:480px){.visual-stage{width:min(84vw,250px);height:min(84vw,250px)}.visual-plate-wrap{width:min(82vw,240px);height:min(82vw,240px)}.vl-plate-item{width:64px;height:64px;font-size:7px}.vl-plate-item span{padding:1px 2px}.vl-plate-item.slot-main,.vl-plate-item.slot-grill{width:104px;height:104px}.vl-plate-item.slot-left{left:-8px;top:78px}.vl-plate-item.slot-right{right:-8px;top:78px}.vl-plate-item.slot-top{top:-10px}.vl-plate-item.slot-bottom{bottom:-10px}.builder-sheet{padding:16px 14px 24px}.group-tabs{margin:14px -14px 0;padding:0 14px 4px}.option-grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.cart-line{flex-wrap:wrap}.builder-footer-row{flex-wrap:wrap}.builder-footer-row .btn-sun{min-width:0;white-space:normal}.price-line span{min-width:0;overflow-wrap:anywhere}}
 `
 
 const LOGO_MARK = `<svg viewBox="0 0 40 40" class="mark" aria-hidden="true"><path d="M6 26c4 6 12 9 20 6" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M3 19c2 4 5 7 9 8.5" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".55"/><path d="M17 5v9a4 4 0 0 0 3 3.8V33a2 2 0 0 0 4 0V17.8A4 4 0 0 0 27 14V5M22 5v8M33 5c-2.2 0-3.6 4.4-3.6 10 0 2 1 3.6 2.6 4V33a2 2 0 0 0 4 0V5z" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -333,6 +433,7 @@ export function renderSitePage(options: SitePageOptions): string {
         category: item.category ?? null,
         builderType: item.builderSimple ? 'generic' : resolveBuilderType(item.builderType, category, item.name),
         groups: item.builderSimple ? [] : (item.groups ?? []),
+        discountPercent: item.discountPercent ?? 0,
       }))
   const pageType = resolveBuilderType('auto', category)
   const previewHeadings: Record<string, string> = {
@@ -346,7 +447,7 @@ export function renderSitePage(options: SitePageOptions): string {
   }
   const builderHeading = isPreview ? (previewHeadings[pageType] ?? 'Build Your Perfect Meal') : 'Order online'
   const builderSection = `<section class="section" id="${isPreview ? 'build' : 'order'}"><div class="container">
-<div class="section-head reveal" style="text-align:left;margin-bottom:22px"><p class="eyebrow">${isPreview ? 'Interactive Website Preview — Try Building Your Order' : builderLabel(pageType)}</p><h2>${escapeHtml(builderHeading)}</h2><p>${isPreview ? 'Select a dish, add sides, drinks and sauces, watch your plate and price update, then add it to the cart. This is a working demonstration using sample prices.' : 'Choose a dish, customise it and watch the price update. Every selection is checked on the server before you pay.'}</p></div>
+<div class="section-head reveal" style="text-align:left;margin-bottom:22px"><p class="eyebrow">${isPreview ? 'Interactive Website Preview — Try Building Your Order' : builderLabel(pageType)}</p><h2>${escapeHtml(builderHeading)}</h2>${isPreview ? '<p class="builder-tagline">BUILD YOUR PERFECT MEAL — TRY THE INTERACTIVE ORDERING EXPERIENCE</p>' : ''}<p>${isPreview ? 'Select a dish, add ingredients, watch your food assemble on screen and see the price update, then add it to the demonstration cart. This preview uses sample prices and never creates a real order.' : 'Choose a dish, customise it and watch your food assemble as you select each ingredient. Every selection is checked on the server before you pay.'}</p></div>
 <div id="orderApp"><p>Loading menu...</p></div>
 </div></section>`
   const builderScript = builderClientJs({

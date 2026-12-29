@@ -699,6 +699,36 @@ export function createPublicCustomerRoutes() {
     return jsonOk({ ok: true })
   })
 
+  routes.post('/websites/:id/customization-options/:optionId/image', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const optionId = c.req.param('optionId')
+    const existing = await db.prepare('SELECT id FROM restaurant_customization_options WHERE id = ? AND website_id = ?').bind(optionId, website.id).first<any>()
+    if (!existing) throw new ApiError(404, 'not_found', 'Customisation option not found.')
+    if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'File storage is not configured.')
+    const formData = await c.req.formData()
+    const file = formData.get('file') as File | null
+    if (!file) throw new ApiError(422, 'no_file', 'No file provided.')
+    const { sniffFile, safeFilename } = await import('../leads/attachments')
+    if (file.size === 0) throw new ApiError(422, 'empty_file', 'That file is empty.')
+    if (file.size > 5 * 1024 * 1024) throw new ApiError(413, 'file_too_large', 'Files must be 5 MB or smaller.')
+    const buffer = await file.arrayBuffer()
+    const sniffed = sniffFile(new Uint8Array(buffer.slice(0, 16)))
+    if (!sniffed || !sniffed.contentType.startsWith('image/')) throw new ApiError(415, 'unsupported_file', 'Only JPG, PNG and WebP images are accepted.')
+    const id = crypto.randomUUID()
+    const storageKey = `customers/${website.customerId}/websites/${website.id}/options/${id}${sniffed.extension}`
+    const now = new Date().toISOString()
+    await c.env.FILES.put(storageKey, buffer, { httpMetadata: { contentType: sniffed.contentType } })
+    const url = `/api/public/customers/websites/${website.id}/assets/${id}`
+    const digest = await crypto.subtle.digest('SHA-256', buffer)
+    const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+    await db.prepare(`INSERT INTO customer_website_assets (id, website_id, customer_id, category, original_filename, content_type, size_bytes, storage_key, sha256, created_at)
+      VALUES (?, ?, ?, 'menu_image', ?, ?, ?, ?, ?, ?)`).bind(
+      id, website.id, website.customerId, safeFilename(file.name), sniffed.contentType, buffer.byteLength, storageKey, sha256, now,
+    ).run()
+    const option = await customization.updateCustomizationOption(db, website.id, optionId, { imageUrl: url })
+    return jsonOk({ id, url, option })
+  })
+
   routes.get('/websites/:id/menu/:itemId/builder', async (c) => {
     const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
     const item = await db.prepare('SELECT id, name, builder_type FROM restaurant_menu_items WHERE id = ? AND website_id = ?').bind(c.req.param('itemId'), website.id).first<any>()

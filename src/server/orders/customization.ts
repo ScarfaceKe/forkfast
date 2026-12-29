@@ -10,6 +10,7 @@ import {
   type BuilderGroup,
   type BuilderOption,
   type BuilderType,
+  type GroupPricingMode,
   type GroupType,
 } from '../../shared/builder'
 
@@ -28,6 +29,8 @@ function mapOption(row: any): BuilderOption {
     imageUrl: row.image_url ?? null,
     available: row.available === 1,
     isDefault: row.is_default === 1,
+    layerOrder: Number(row.layer_order ?? 0),
+    weightGrams: Number(row.weight_grams ?? 0),
   }
 }
 
@@ -41,6 +44,8 @@ function mapGroup(row: any, options: BuilderOption[]): BuilderGroup {
     multiple: row.multiple === 1,
     minSelect: Number(row.min_select ?? 0),
     maxSelect: Number(row.max_select ?? 1),
+    halfAndHalf: row.half_and_half === 1,
+    pricingMode: row.pricing_mode === 'weight' ? 'weight' : 'fixed',
     options,
   }
 }
@@ -76,11 +81,13 @@ export async function createCustomizationGroup(db: D1Database, websiteId: string
   if (minSelect > maxSelect) throw new ApiError(422, 'validation_failed', 'Minimum selections cannot exceed maximum selections.')
   await run(
     db,
-    `INSERT INTO restaurant_customization_groups (id, website_id, name, description, group_type, required, multiple, min_select, max_select, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO restaurant_customization_groups (id, website_id, name, description, group_type, required, multiple, min_select, max_select, half_and_half, pricing_mode, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, websiteId, name,
     typeof body.description === 'string' ? body.description.trim().slice(0, 300) || null : null,
     groupType, body.required === true ? 1 : 0, multiple ? 1 : 0, minSelect, maxSelect,
+    groupType === 'select' && body.halfAndHalf === true ? 1 : 0,
+    groupType === 'select' && body.pricingMode === 'weight' ? 'weight' : 'fixed',
     parseCount(body.sortOrder, 0), now, now,
   )
   const groups = await listCustomizationGroups(db, websiteId)
@@ -108,6 +115,13 @@ export async function updateCustomizationGroup(db: D1Database, websiteId: string
   if (minSelect > maxSelect) throw new ApiError(422, 'validation_failed', 'Minimum selections cannot exceed maximum selections.')
   if (body.minSelect !== undefined) { sets.push('min_select = ?'); params.push(minSelect) }
   if (body.maxSelect !== undefined) { sets.push('max_select = ?'); params.push(maxSelect) }
+  if (body.halfAndHalf !== undefined) {
+    sets.push('half_and_half = ?'); params.push(groupType === 'select' && body.halfAndHalf === true ? 1 : 0)
+  }
+  if (body.pricingMode !== undefined) {
+    const mode: GroupPricingMode = groupType === 'select' && body.pricingMode === 'weight' ? 'weight' : 'fixed'
+    sets.push('pricing_mode = ?'); params.push(mode)
+  }
   if (body.sortOrder !== undefined) { sets.push('sort_order = ?'); params.push(parseCount(body.sortOrder, existing.sort_order)) }
   if (!sets.length) return (await listCustomizationGroups(db, websiteId)).find((g) => g.id === groupId)!
   sets.push('updated_at = ?'); params.push(nowIso(), groupId, websiteId)
@@ -127,15 +141,19 @@ export async function createCustomizationOption(db: D1Database, websiteId: strin
   if (!name) throw new ApiError(422, 'validation_failed', 'Option name is required.')
   const priceMinor = Number(body.priceMinor ?? 0)
   if (!Number.isFinite(priceMinor) || priceMinor < 0 || priceMinor > 10_000_000) throw new ApiError(422, 'validation_failed', 'Option price must be zero or more.')
+  const layerOrder = Math.round(Number(body.layerOrder ?? 0))
+  if (!Number.isFinite(layerOrder) || layerOrder < 0 || layerOrder > 100000) throw new ApiError(422, 'validation_failed', 'Layer order must be zero or more.')
+  const weightGrams = Math.round(Number(body.weightGrams ?? 0))
+  if (!Number.isFinite(weightGrams) || weightGrams < 0 || weightGrams > 100000) throw new ApiError(422, 'validation_failed', 'Weight must be zero or more grams.')
   const id = newId()
   const now = nowIso()
   await run(
     db,
-    `INSERT INTO restaurant_customization_options (id, group_id, website_id, name, price_minor, image_url, available, is_default, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO restaurant_customization_options (id, group_id, website_id, name, price_minor, image_url, available, is_default, sort_order, layer_order, weight_grams, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, groupId, websiteId, name, Math.round(priceMinor),
     typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 1000) || null : null,
-    body.available === false ? 0 : 1, body.isDefault === true ? 1 : 0, parseCount(body.sortOrder, 0), now, now,
+    body.available === false ? 0 : 1, body.isDefault === true ? 1 : 0, parseCount(body.sortOrder, 0), layerOrder, weightGrams, now, now,
   )
   const option = await first<any>(db, 'SELECT * FROM restaurant_customization_options WHERE id = ? AND website_id = ?', id, websiteId)
   return mapOption(option)
@@ -159,6 +177,16 @@ export async function updateCustomizationOption(db: D1Database, websiteId: strin
   if (body.imageUrl !== undefined) { sets.push('image_url = ?'); params.push(typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 1000) || null : null) }
   if (body.available !== undefined) { sets.push('available = ?'); params.push(body.available ? 1 : 0) }
   if (body.isDefault !== undefined) { sets.push('is_default = ?'); params.push(body.isDefault ? 1 : 0) }
+  if (body.layerOrder !== undefined) {
+    const layerOrder = Math.round(Number(body.layerOrder))
+    if (!Number.isFinite(layerOrder) || layerOrder < 0 || layerOrder > 100000) throw new ApiError(422, 'validation_failed', 'Layer order must be zero or more.')
+    sets.push('layer_order = ?'); params.push(layerOrder)
+  }
+  if (body.weightGrams !== undefined) {
+    const weightGrams = Math.round(Number(body.weightGrams))
+    if (!Number.isFinite(weightGrams) || weightGrams < 0 || weightGrams > 100000) throw new ApiError(422, 'validation_failed', 'Weight must be zero or more grams.')
+    sets.push('weight_grams = ?'); params.push(weightGrams)
+  }
   if (body.sortOrder !== undefined) { sets.push('sort_order = ?'); params.push(parseCount(body.sortOrder, existing.sort_order)) }
   if (!sets.length) return mapOption(existing)
   sets.push('updated_at = ?'); params.push(nowIso(), optionId, websiteId)

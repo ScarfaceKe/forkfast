@@ -7,7 +7,7 @@ import * as purchaseService from '../purchase/service'
 import * as repo from '../purchase/repository'
 import * as demoRepo from '../demo/repository'
 import { DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct, isLockedTheme } from '../../shared/demo'
-import { buildPreviewMenu, priceSelection } from '../../shared/builder'
+import { buildPreviewMenu, priceSelection, resolveSelectionInput } from '../../shared/builder'
 import type { Env } from '../env'
 
 export function createPurchaseRoutes() {
@@ -103,9 +103,8 @@ export function createPublicPurchaseRoutes() {
       if (!product) throw new ApiError(422, 'validation_failed', 'One of the preview items does not exist.')
       const quantity = Number((raw as any)?.quantity ?? 1)
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) throw new ApiError(422, 'validation_failed', 'Quantity must be between 1 and 50.')
-      const selected = Array.isArray((raw as any)?.selectedOptions) ? (raw as any).selectedOptions.map(String) : []
-      const fields = (raw as any)?.fields && typeof (raw as any).fields === 'object' ? (raw as any).fields : {}
-      const priced = priceSelection({ priceMinor: product.priceMinor, groups: product.groups }, selected, fields)
+      const selection = resolveSelectionInput(raw)
+      const priced = priceSelection({ priceMinor: product.priceMinor, groups: product.groups }, selection.optionIds, selection.fields, selection.halves)
       if (!priced.ok) throw new ApiError(422, 'validation_failed', priced.error ?? `Invalid customisation for ${product.name}.`)
       const lineMinor = priced.unitMinor * quantity
       subtotalMinor += lineMinor

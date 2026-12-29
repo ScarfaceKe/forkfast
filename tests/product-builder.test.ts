@@ -60,8 +60,11 @@ describe('product builder shared engine', () => {
   it('maps every category to a suitable visual mode', () => {
     expect(builderTypeForCategory('burger')).toBe('burger')
     expect(builderTypeForCategory('pizza')).toBe('pizza')
-    expect(builderTypeForCategory('chicken')).toBe('plate')
-    expect(builderTypeForCategory('nyama choma')).toBe('plate')
+    expect(builderTypeForCategory('chicken')).toBe('chicken')
+    expect(builderTypeForCategory('nyama choma')).toBe('bbq')
+    expect(builderTypeForCategory('fish and samaki')).toBe('fish')
+    expect(builderTypeForCategory('desserts')).toBe('dessert')
+    expect(builderTypeForCategory('fast food')).toBe('meal')
     expect(builderTypeForCategory('shawarma')).toBe('shawarma')
     expect(builderTypeForCategory('cake-studio')).toBe('cake')
     expect(builderTypeForCategory('bakery')).toBe('cake')
@@ -125,11 +128,44 @@ describe('product builder shared engine', () => {
     expect(wrap.ok && wrap.unitMinor === 40000 + 20000 + 15000 + 5000).toBe(true)
   })
 
+  it('prices and validates half-and-half pizza selections', () => {
+    const pizza = { priceMinor: 120000, groups: defaultBuilderGroups('pizza') }
+    const ok = priceSelection(pizza, ['pizza-size-medium'], {}, {
+      'pizza-toppings': { left: ['pizza-top-pepperoni'], right: ['pizza-top-mushroom'] },
+    })
+    expect(ok.ok).toBe(true)
+    // Size +30000, pepperoni half +10000, mushroom half +6000.
+    expect(ok.unitMinor).toBe(120000 + 30000 + 10000 + 6000)
+    expect(ok.snapshot.filter((s) => s.half === 'left').map((s) => s.name)).toEqual(['Pepperoni'])
+    expect(ok.snapshot.filter((s) => s.half === 'right').map((s) => s.name)).toEqual(['Mushroom'])
+    expect(ok.snapshot.find((s) => s.optionId === 'pizza-top-pepperoni')?.priceMinor).toBe(10000)
+    // The same topping on both halves is rejected; use the whole-pizza choice.
+    expect(priceSelection(pizza, ['pizza-size-medium'], {}, {
+      'pizza-toppings': { left: ['pizza-top-pepperoni'], right: ['pizza-top-pepperoni'] },
+    }).ok).toBe(false)
+    // Whole-pizza and half selections cannot be mixed in one group.
+    expect(priceSelection(pizza, ['pizza-size-medium', 'pizza-top-olives'], {}, {
+      'pizza-toppings': { left: ['pizza-top-pepperoni'], right: [] },
+    }).ok).toBe(false)
+    // Half-and-half is only available for groups marked with halfAndHalf.
+    expect(priceSelection(pizza, ['pizza-size-medium'], {}, {
+      'pizza-sides': { left: ['pizza-side-fries'], right: [] },
+    }).ok).toBe(false)
+    // Unknown option is rejected.
+    expect(priceSelection(pizza, ['pizza-size-medium'], {}, {
+      'pizza-toppings': { left: ['fake-option'], right: [] },
+    }).ok).toBe(false)
+    // Exceeding the per-half maximum is rejected.
+    expect(priceSelection(pizza, ['pizza-size-medium'], {}, {
+      'pizza-toppings': { left: ['pizza-top-cheese', 'pizza-top-pepperoni', 'pizza-top-mushroom', 'pizza-top-olives', 'pizza-top-chicken', 'pizza-top-cheese'], right: [] },
+    }).ok).toBe(false)
+  })
+
   it('builds a category-aware preview menu with sample prices', () => {
     const menu = buildPreviewMenu('chicken', [{ name: 'Quarter Chicken', price: 1800, image: null }], demoPhotoForProduct)
     expect(menu).toHaveLength(1)
     expect(menu[0].priceMinor).toBe(180000)
-    expect(menu[0].builderType).toBe('plate')
+    expect(menu[0].builderType).toBe('chicken')
     expect(menu[0].groups.some((g) => g.name === 'Sides')).toBe(true)
     const burger = buildPreviewMenu('burger', [{ name: 'Classic Beef Burger', price: null }], demoPhotoForProduct)
     expect(burger[0].builderType).toBe('burger')
@@ -169,6 +205,27 @@ describe('preview builder and demonstration checkout', () => {
       items: [{ menuItemId: item.id, quantity: 1, selectedOptions: ['fake-option'] }],
     })))
     expect(bad.status).toBe(422)
+  })
+
+  it('accepts half-and-half on the preview demonstration checkout without creating orders', async () => {
+    const db = DB()
+    const leadId = await seedLead('Preview Pizza', 'pizza')
+    const preview = await generatePreview(db, 'admin', leadId)
+    const menu = buildPreviewMenu(preview.category, JSON.parse(preview.content).products, demoPhotoForProduct)
+    const item = menu[0]
+    const res = await call(new Request(`${origin}/api/public/demo/${preview.id}/demo-order`, json({
+      items: [{
+        menuItemId: item.id, quantity: 1, selectedOptions: ['pizza-size-medium'],
+        halves: { 'pizza-toppings': { left: ['pizza-top-pepperoni'], right: ['pizza-top-mushroom'] } },
+      }],
+    })))
+    expect(res.status).toBe(201)
+    const body: any = await res.json()
+    expect(body.data.demonstration).toBe(true)
+    expect(body.data.totalMinor).toBe(item.priceMinor + 30000 + 10000 + 6000)
+    expect(body.data.items[0].customizations.some((s: any) => s.half === 'left')).toBe(true)
+    const orderCount = await first<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM restaurant_orders')
+    expect(orderCount?.n).toBe(0)
   })
 })
 
@@ -311,6 +368,52 @@ describe('merchant configuration, live orders and tenant isolation', () => {
       items: [{ menuItemId: itemB.id, quantity: 1, selectedOptions: [optionA.id] }],
     })))
     expect(badOrder.status).toBe(422)
+  })
+
+  it('stores half-and-half pizza selections in the live order snapshot', async () => {
+    const created = await authApi(`/api/public/customers/websites/${b.website.id}/menu`, b.token, {
+      method: 'POST', body: JSON.stringify({ name: 'Half & Half Pizza', priceMinor: 120000, category: 'Pizza' }),
+    })
+    expect(created.status).toBe(201)
+    const itemId = ((await created.json()) as any).data.item.id as string
+
+    const publicMenu = await call(new Request(`${origin}/api/public/sites/${b.website.subdomain}/menu`))
+    const publicItem = ((await publicMenu.json()) as any).data.items.find((i: any) => i.id === itemId)
+    const toppings = publicItem.groups.find((g: any) => g.id === 'pizza-toppings')
+    expect(toppings.halfAndHalf).toBe(true)
+
+    const res = await call(new Request(`${origin}/api/public/sites/${b.website.subdomain}/orders`, json({
+      customerName: 'Pizza Split', customerPhone: '254711100006', fulfilment: 'collection',
+      items: [{
+        menuItemId: itemId, quantity: 1,
+        selectedOptions: ['pizza-size-medium'],
+        halves: { 'pizza-toppings': { left: ['pizza-top-pepperoni'], right: ['pizza-top-mushroom'] } },
+      }],
+    })))
+    expect(res.status).toBe(201)
+    const body: any = await res.json()
+    expect(body.data.order.subtotalMinor).toBe(120000 + 30000 + 10000 + 6000)
+    const stored = await orders.getOrder(DB(), b.website.id, body.data.order.id)
+    expect(stored.items[0].unitPriceMinor).toBe(120000 + 30000 + 10000 + 6000)
+    const pepperoni = stored.items[0].customizations.find((s: any) => s.optionId === 'pizza-top-pepperoni')
+    const mushroom = stored.items[0].customizations.find((s: any) => s.optionId === 'pizza-top-mushroom')
+    expect(pepperoni.half).toBe('left')
+    expect(pepperoni.priceMinor).toBe(10000)
+    expect(mushroom.half).toBe('right')
+    expect(mushroom.priceMinor).toBe(6000)
+    // The raw order row keeps the half selection in the stored snapshot JSON.
+    const row = await first<any>(DB(), 'SELECT customizations FROM restaurant_order_items WHERE order_id = ?', body.data.order.id)
+    expect(JSON.parse(row.customizations).some((s: any) => s.half === 'left')).toBe(true)
+
+    // Tampered half selection (same topping on both halves) is rejected.
+    const bad = await call(new Request(`${origin}/api/public/sites/${b.website.subdomain}/orders`, json({
+      customerName: 'Pizza Split', customerPhone: '254711100007', fulfilment: 'collection',
+      items: [{
+        menuItemId: itemId, quantity: 1, selectedOptions: ['pizza-size-medium'],
+        halves: { 'pizza-toppings': { left: ['pizza-top-pepperoni'], right: ['pizza-top-pepperoni'] } },
+      }],
+    })))
+    expect(bad.status).toBe(422)
   })
 
   it('supports a simple product purchase without customisation', async () => {

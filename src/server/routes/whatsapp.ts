@@ -20,13 +20,53 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
   routes.get('/', async (c) => {
     const db = requireDb(c.env)
     const [conn, usage, settings] = await Promise.all([repo.getConnection(db), repo.whatsappUsage(db), repo.getAutomationSettings(db)])
-    return jsonOk({ connection: conn, usage, settings })
+    return jsonOk({
+      connection: {
+        id: conn.id,
+        status: conn.status,
+        phoneNumber: conn.phone_number,
+        displayName: conn.display_name,
+        qrCode: conn.qr_code,
+        qrExpiresAt: conn.qr_expires_at,
+        pairingCode: conn.pairing_code,
+        pairingCodeExpiresAt: conn.pairing_code_expires_at,
+        lastConnectedAt: conn.last_connected_at,
+        lastIncomingAt: conn.last_incoming_at,
+        lastOutgoingAt: conn.last_outgoing_at,
+        lastHealthCheckAt: conn.last_health_check_at,
+        reconnectAttempts: conn.reconnect_attempts,
+        lastError: conn.last_error,
+        serviceUrl: conn.service_url,
+        updatedAt: conn.updated_at,
+      },
+      usage,
+      settings,
+    })
   })
 
   routes.get('/connection', async (c) => {
     const db = requireDb(c.env)
     const conn = await repo.getConnection(db)
-    return jsonOk({ connection: conn })
+    return jsonOk({
+      connection: {
+        id: conn.id,
+        status: conn.status,
+        phoneNumber: conn.phone_number,
+        displayName: conn.display_name,
+        qrCode: conn.qr_code,
+        qrExpiresAt: conn.qr_expires_at,
+        pairingCode: conn.pairing_code,
+        pairingCodeExpiresAt: conn.pairing_code_expires_at,
+        lastConnectedAt: conn.last_connected_at,
+        lastIncomingAt: conn.last_incoming_at,
+        lastOutgoingAt: conn.last_outgoing_at,
+        lastHealthCheckAt: conn.last_health_check_at,
+        reconnectAttempts: conn.reconnect_attempts,
+        lastError: conn.last_error,
+        serviceUrl: conn.service_url,
+        updatedAt: conn.updated_at,
+      },
+    })
   })
 
   routes.get('/automation', async (c) => {
@@ -321,12 +361,16 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
   routes.post('/service/pairing-code', requireWrite, async (c) => {
     const admin = c.get('admin')
     const body = await readJson(c.req)
-    const phoneNumber = String(body.phoneNumber ?? '')
+    let phoneNumber = String(body.phoneNumber ?? '').trim()
     if (!phoneNumber) throw new ApiError(400, 'bad_request', 'phoneNumber is required.')
+    // Normalise local Kenyan format (07XX/01XX) to international (254...).
+    const digits = phoneNumber.replace(/[^0-9]/g, '')
+    if (digits.startsWith('0')) phoneNumber = '254' + digits.slice(1)
+    else phoneNumber = digits
     const result = await serviceCall(c.env, '/pairing-code', 'POST', { phoneNumber })
     if (!result.ok) throw new ApiError(result.status, 'service_error', result.data?.error ?? result.data?.message ?? 'Pairing code request failed.')
     const db = requireDb(c.env)
-    await repo.updateConnection(db, { pairingCode: result.data?.code ?? null, pairingCodeExpiresAt: new Date(Date.now() + 60_000).toISOString() })
+    await repo.updateConnection(db, { pairingCode: result.data?.code ?? null, pairingCodeExpiresAt: new Date(Date.now() + 60_000).toISOString(), qrCode: null, qrExpiresAt: null })
     await recordAudit(db, { action: 'whatsapp.pairing_code_requested', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_connection', entityId: 'default', metadata: { phoneNumber }, request: c.req.raw })
     return jsonOk({ code: result.data?.code ?? null, state: result.data?.state ?? null })
   })

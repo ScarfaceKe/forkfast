@@ -221,10 +221,10 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
         <p>Name: {connection?.displayName ?? '—'}</p>
         <p>Last connected: {formatDateTime(connection?.lastConnectedAt ?? null, 'Africa/Nairobi')}</p>
         <p>Last error: {connection?.lastError ?? '—'}</p>
-        {connection?.qrCode && <img src={connection.qrCode} alt="QR code" className="w-48 h-48" />}
-        {connection?.pairingCode && (
-          <div className="text-lg font-mono tracking-widest bg-gray-100 px-4 py-2 rounded">{connection.pairingCode}</div>
+        {connection?.pairingCode && !connection?.qrCode && (
+          <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{connection.pairingCode}</div>
         )}
+        {connection?.qrCode && !connection?.pairingCode && <img src={connection.qrCode} alt="QR code" className="w-48 h-48" />}
         {pairingCode && (
           <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{pairingCode}</div>
         )}
@@ -235,9 +235,10 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
           <button type="button" onClick={serviceLogout} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Logout</button>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
-          <input className="border px-2 py-1" placeholder="Phone number (with country code)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
-          <button onClick={requestPairingCode} className="px-3 py-1 border rounded" disabled={serviceBusy || !pairingPhone}>Get pairing code</button>
+          <input className="border px-2 py-1" placeholder="Phone number (e.g. 0740413458 or 254740413458)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
+          <button type="button" onClick={requestPairingCode} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50" disabled={serviceBusy || !pairingPhone}>Get pairing code</button>
         </div>
+        <p className="text-xs text-gray-500">Enter your WhatsApp number. You can type it as 0740413458 or 254740413458. Then open WhatsApp on your phone, go to Linked Devices, tap "Link with phone number", and enter the code shown above.</p>
         <p className="text-xs text-gray-500">Scan the QR code above, or request a pairing code and enter it in WhatsApp (Linked Devices → Link with phone number). The connection persists across restarts.</p>
       </section>
 

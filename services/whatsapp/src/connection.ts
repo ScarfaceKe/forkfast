@@ -76,7 +76,7 @@ export class ConnectionManager {
 
     this.sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
-      if (qr) {
+      if (qr && !this.state.pairingCode) {
         try {
           this.state.qrCode = await QRCode.toDataURL(qr)
         } catch {
@@ -196,15 +196,23 @@ export class ConnectionManager {
   async requestPairingCode(phoneNumber: string): Promise<string> {
     const digits = phoneNumber.replace(/[^0-9]/g, '')
     if (!digits) throw new Error('A valid phone number is required.')
+    // Normalise local Kenyan format (07XX/01XX) to international (254...).
+    const normalised = digits.startsWith('0') ? '254' + digits.slice(1) : digits
+    // Clear any stale QR code so the UI shows only the pairing code.
+    this.state.qrCode = null
+    this.state.qrExpiresAt = null
+    this.state.pairingCode = null
+    this.state.pairingCodeExpiresAt = null
     if (!this.sock) await this.start()
     // Give the socket a moment to initialise.
     await new Promise((resolve) => setTimeout(resolve, 1500))
     if (!this.sock) throw new Error('Socket not available.')
-    const code = await this.sock.requestPairingCode(digits)
+    const code = await this.sock.requestPairingCode(normalised)
     this.state.pairingCode = code
     this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
     this.state.qrCode = null
     this.state.qrExpiresAt = null
+    this.state.status = 'qr_required'
     await this.pushState()
     return code
   }

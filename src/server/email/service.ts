@@ -18,6 +18,7 @@ import { recordAudit } from '../audit/log'
 import { readConfig } from '../config'
 import { first, nowIso } from '../db/client'
 import type { Env } from '../env'
+import { isAiProvidersUnavailable, runAiTask } from '../ai'
 import { ApiError } from '../http/errors'
 import { enqueueJob } from '../jobs/queue'
 import { getLead } from '../leads/repository'
@@ -1094,6 +1095,72 @@ export function suggestReply(input: {
       return `Thank you for your interest. A simple site for ${name} would let customers browse your products and place orders for delivery or collection. I can send more detail if that would help.`
     default:
       return `Thank you for your reply. I am happy to answer questions about a simple online ordering website for ${name}.`
+  }
+}
+
+const EMAIL_REPLY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['candidates', 'selectedIndex', 'reasoning', 'risk'],
+  properties: {
+    candidates: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4 },
+    selectedIndex: { type: 'integer', minimum: 0, maximum: 3 },
+    reasoning: { type: 'string' },
+    risk: { type: 'string', enum: ['low', 'high'] },
+  },
+} as const
+
+export async function generateEmailReplyCandidatesWithAi(
+  env: Env,
+  db: D1Database,
+  input: {
+    inboundText: string
+    businessName: string
+    classification: ReplyClassification | null
+    subject?: string | null
+    businessFacts?: string[]
+    products?: { name: string; price?: string }[]
+  },
+): Promise<{ candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high'; aiUsed: boolean; fallbackUsed: boolean }> {
+  const deterministicText = suggestReply({ classification: input.classification, businessName: input.businessName, subject: input.subject })
+  const deterministic = { candidates: [deterministicText], selectedIndex: 0, reasoning: 'Deterministic reply suggestion.', risk: 'low' as const }
+  try {
+    const facts = (input.businessFacts ?? []).slice(0, 20)
+    const products = (input.products ?? []).slice(0, 20).map((entry) => `${entry.name}${entry.price ? ` (${entry.price})` : ''}`)
+    const result = await runAiTask(env, db, {
+      task: 'customer_reply',
+      system:
+        'You write short email reply candidates for Forkfast, which sells online-ordering websites to food businesses in Kenya. ' +
+        'Use only verified business information, real prices and real product details. ' +
+        'Never invent availability, discounts, delivery promises or commercial commitments. ' +
+        'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
+        'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
+        'Return JSON only.',
+      prompt:
+        `Inbound email: ${input.inboundText}\n` +
+        `Business: ${input.businessName}\nClassification: ${input.classification ?? 'unclear'}\nSubject: ${input.subject ?? ''}\n` +
+        `Verified facts: ${JSON.stringify(facts)}\n` +
+        `Verified products/prices: ${JSON.stringify(products)}\n` +
+        'Generate 3 or 4 candidate replies. Select the most appropriate for a routine, clearly understood question.',
+      jsonSchema: EMAIL_REPLY_SCHEMA as unknown as Record<string, unknown>,
+      schemaName: 'forkfast_email_reply',
+      maxOutputTokens: 700,
+      temperature: 0.2,
+    })
+    const parsed = (result.json && typeof result.json === 'object' ? result.json : {}) as Record<string, unknown>
+    const candidatesRaw = Array.isArray(parsed.candidates) ? parsed.candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : []
+    const candidates = [...new Set(candidatesRaw.map((entry) => entry.trim()))].slice(0, 4)
+    const selectedIndex = typeof parsed.selectedIndex === 'number' ? Math.max(0, Math.min(candidates.length - 1, Math.floor(parsed.selectedIndex))) : 0
+    const reasoning = typeof parsed.reasoning === 'string' ? parsed.reasoning.slice(0, 500) : deterministic.reasoning
+    const risk = (parsed.risk === 'high' ? 'high' : 'low') as 'low' | 'high'
+    if (candidates.length < 1) throw new Error('No AI candidates')
+    const text = input.inboundText ?? ''
+    let finalRisk = risk
+    if (/\b(complain|refund|discount|negotiate|legal|contract|unsubscribe|stop)\b/i.test(text)) finalRisk = 'high'
+    return { candidates, selectedIndex, reasoning, risk: finalRisk, aiUsed: true, fallbackUsed: false }
+  } catch (error) {
+    void isAiProvidersUnavailable(error)
+    return { ...deterministic, aiUsed: false, fallbackUsed: true }
   }
 }
 

@@ -9,6 +9,8 @@ export {
   isAiProvidersUnavailable,
   ProviderCallError,
 } from './router'
+export { compareProviderExtractions, compareProviderResults, compareExtractions, compareBusinessFields, compareProviders } from './comparison'
+export type { ProviderComparisonResult, FieldDiff, ProviderResultEnvelope } from './comparison'
 export { getAiDashboard } from './dashboard'
 export { probeProviderConnections } from './recovery'
 export {

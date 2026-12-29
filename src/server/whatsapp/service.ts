@@ -8,6 +8,7 @@ import { ApiError } from '../http/errors'
 import { enqueueJob } from '../jobs/queue'
 import { first, nowIso, run } from '../db/client'
 import type { Env } from '../env'
+import { isAiProvidersUnavailable, runAiTask } from '../ai'
 import * as repo from './repository'
 
 
@@ -255,12 +256,90 @@ export function generateReplyCandidates(input: {
     risk = 'high'
     reasoning = 'May need human attention (commitment/negotiation).'
   }
+  if (input.classification === 'unclear') {
+    risk = 'high'
+    reasoning = 'Unclear intent; flagged for review.'
+  }
 
   // Ensure 3-4 candidates
   while (candidates.length < 3) push(`Thanks, ${name}. Preview: ${preview}`)
   const trimmed = candidates.slice(0, 4)
   const selectedIndex = 0
   return { candidates: trimmed, selectedIndex, reasoning, risk }
+}
+
+const WHATSAPP_REPLY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['candidates', 'selectedIndex', 'reasoning', 'risk'],
+  properties: {
+    candidates: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4 },
+    selectedIndex: { type: 'integer', minimum: 0, maximum: 3 },
+    reasoning: { type: 'string' },
+    risk: { type: 'string', enum: ['low', 'high'] },
+  },
+} as const
+
+export async function generateReplyCandidatesWithAi(
+  env: Env,
+  db: D1Database,
+  input: {
+    inboundText: string
+    history: repo.MessageRow[]
+    leadName: string
+    category: string | null
+    previewUrl: string
+    stage: string
+    classification: string
+    businessFacts?: string[]
+    products?: { name: string; price?: string }[]
+  },
+): Promise<{ candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high'; aiUsed: boolean; fallbackUsed: boolean }> {
+  const deterministic = generateReplyCandidates(input)
+  // Safety: never call providers if not configured/available; fall back silently.
+  try {
+    const facts = (input.businessFacts ?? []).slice(0, 20)
+    const products = (input.products ?? []).slice(0, 20).map((entry) => `${entry.name}${entry.price ? ` (${entry.price})` : ''}`)
+    const result = await runAiTask(env, db, {
+      task: 'customer_reply',
+      system:
+        'You write short WhatsApp reply candidates for Forkfast, which sells online-ordering websites to food businesses in Kenya. ' +
+        'Use only the verified business information, real prices and real product details supplied. ' +
+        'Never invent availability, discounts, delivery promises or commercial commitments. ' +
+        'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
+        'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
+        'Return JSON only.',
+      prompt:
+        `Inbound message: ${input.inboundText}\n` +
+        `Lead: ${input.leadName}\nCategory: ${input.category ?? ''}\nStage: ${input.stage}\nClassification: ${input.classification}\n` +
+        `Preview URL: ${input.previewUrl}\n` +
+        `Verified facts: ${JSON.stringify(facts)}\n` +
+        `Verified products/prices: ${JSON.stringify(products)}\n` +
+        'Generate 3 or 4 candidate replies. Select the most appropriate for a routine, clearly understood question. ' +
+        'Return JSON with candidates, selectedIndex, reasoning, risk.',
+      jsonSchema: WHATSAPP_REPLY_SCHEMA as unknown as Record<string, unknown>,
+      schemaName: 'forkfast_whatsapp_reply',
+      maxOutputTokens: 600,
+      temperature: 0.2,
+    })
+    const parsed = (result.json && typeof result.json === 'object' ? result.json : {}) as Record<string, unknown>
+    const candidatesRaw = Array.isArray(parsed.candidates) ? parsed.candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : []
+    const candidates = [...new Set(candidatesRaw.map((entry) => entry.trim()))].slice(0, 4)
+    const selectedIndex = typeof parsed.selectedIndex === 'number' ? Math.max(0, Math.min(candidates.length - 1, Math.floor(parsed.selectedIndex))) : 0
+    const reasoning = typeof parsed.reasoning === 'string' ? parsed.reasoning.slice(0, 500) : deterministic.reasoning
+    const risk = (parsed.risk === 'high' ? 'high' : 'low') as 'low' | 'high'
+    if (candidates.length < 1) throw new Error('No AI candidates')
+    // High-risk detection from inbound text overrides AI optimism.
+    const text = input.inboundText ?? ''
+    let finalRisk = risk
+    if (/\b(complain|refund|discount|negotiate|legal|contract)\b/i.test(text)) finalRisk = 'high'
+    return { candidates, selectedIndex, reasoning, risk: finalRisk, aiUsed: true, fallbackUsed: false }
+  } catch (error) {
+    if (isAiProvidersUnavailable(error)) {
+      // providers unavailable: deterministic fallback, no delay
+    }
+    return { ...deterministic, aiUsed: false, fallbackUsed: true }
+  }
 }
 
 export async function processInbound(env: Env, db: D1Database, input: {

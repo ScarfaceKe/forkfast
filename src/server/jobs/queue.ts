@@ -139,13 +139,16 @@ export async function claimJobs(
 
 export async function completeJob(db: D1Database, job: JobRow, result: unknown): Promise<void> {
   const now = nowIso()
+  // Conditional on the worker lease: a stale worker whose lease expired must not
+  // overwrite a result produced by the worker that re-claimed the job.
+  const owner = job.locked_by
   await db.batch([
     db
-      .prepare("UPDATE jobs SET status = 'succeeded', result = ?, last_error = NULL, locked_at = NULL, locked_by = NULL, lock_expires_at = NULL, updated_at = ?, finished_at = ? WHERE id = ?")
-      .bind(JSON.stringify(result ?? null), now, now, job.id),
+      .prepare("UPDATE jobs SET status = 'succeeded', result = ?, last_error = NULL, locked_at = NULL, locked_by = NULL, lock_expires_at = NULL, updated_at = ?, finished_at = ? WHERE id = ? AND (locked_by IS ? OR locked_by = ?)")
+      .bind(JSON.stringify(result ?? null), now, now, job.id, owner, owner),
     db
-      .prepare("UPDATE job_attempts SET status = 'succeeded', finished_at = ?, duration_ms = ? WHERE job_id = ? AND attempt = ?")
-      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), job.id, job.attempts),
+      .prepare("UPDATE job_attempts SET status = 'succeeded', finished_at = ?, duration_ms = ? WHERE job_id = ? AND attempt = ? AND (worker = ? OR ? IS NULL)")
+      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), job.id, job.attempts, owner, owner),
   ])
 }
 
@@ -155,17 +158,18 @@ export async function failJob(db: D1Database, job: JobRow, error: unknown): Prom
   const exhausted = job.attempts >= job.max_attempts
   const nextStatus: 'queued' | 'failed' = exhausted ? 'failed' : 'queued'
   const runAt = exhausted ? job.run_at : isoIn(retryDelaySeconds(job.attempts))
+  const owner = job.locked_by
 
   await db.batch([
     db
       .prepare(
         `UPDATE jobs SET status = ?, last_error = ?, run_at = ?, locked_at = NULL, locked_by = NULL,
-                lock_expires_at = NULL, updated_at = ?, finished_at = ? WHERE id = ?`,
+                lock_expires_at = NULL, updated_at = ?, finished_at = ? WHERE id = ? AND (locked_by IS ? OR locked_by = ?)`,
       )
-      .bind(nextStatus, message, runAt, now, exhausted ? now : null, job.id),
+      .bind(nextStatus, message, runAt, now, exhausted ? now : null, job.id, owner, owner),
     db
-      .prepare("UPDATE job_attempts SET status = 'failed', finished_at = ?, duration_ms = ?, error = ? WHERE job_id = ? AND attempt = ?")
-      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), message, job.id, job.attempts),
+      .prepare("UPDATE job_attempts SET status = 'failed', finished_at = ?, duration_ms = ?, error = ? WHERE job_id = ? AND attempt = ? AND (worker = ? OR ? IS NULL)")
+      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), message, job.id, job.attempts, owner, owner),
   ])
   return nextStatus
 }
@@ -183,22 +187,23 @@ export async function deferJobForAi(
   message: string,
 ): Promise<void> {
   const now = nowIso()
-  const runAt = isoIn(Math.max(1, Math.min(Math.ceil(delaySeconds), 3600)))
+  // Jittered deferral spreads resumed work so a recovered provider is not
+  // hammered by every queued job at the same instant.
+  const jitter = Math.floor(Math.random() * Math.max(1, Math.ceil(delaySeconds * 0.2)))
+  const runAt = isoIn(Math.max(1, Math.min(Math.ceil(delaySeconds) + jitter, 3600)))
   const safeMessage = message.slice(0, 1000)
+  const owner = job.locked_by
   await db.batch([
     db
       .prepare(
         `UPDATE jobs SET status = 'queued', attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
                 last_error = ?, run_at = ?, locked_at = NULL, locked_by = NULL,
-                lock_expires_at = NULL, updated_at = ?, finished_at = NULL WHERE id = ?`,
+                lock_expires_at = NULL, updated_at = ?, finished_at = NULL WHERE id = ? AND (locked_by IS ? OR locked_by = ?)`,
       )
-      .bind(safeMessage, runAt, now, job.id),
-    // job_attempts only allows running/succeeded/failed; the deferral reason is
-    // recorded as a non-fatal failed attempt while the job itself stays queued
-    // and its attempt counter is restored so a long outage never exhausts it.
+      .bind(safeMessage, runAt, now, job.id, owner, owner),
     db
-      .prepare("UPDATE job_attempts SET status = 'failed', finished_at = ?, duration_ms = ?, error = ? WHERE job_id = ? AND attempt = ?")
-      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), safeMessage, job.id, job.attempts),
+      .prepare("UPDATE job_attempts SET status = 'failed', finished_at = ?, duration_ms = ?, error = ? WHERE job_id = ? AND attempt = ? AND (worker = ? OR ? IS NULL)")
+      .bind(now, Date.now() - Date.parse(job.locked_at ?? now), safeMessage, job.id, job.attempts, owner, owner),
   ])
 }
 

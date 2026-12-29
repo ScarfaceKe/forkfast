@@ -58,8 +58,9 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 45_0
     return await fetch(url, { ...init, signal: controller.signal })
   } catch (error) {
     const name = error instanceof Error ? error.name : ''
-    const message = name === 'AbortError' ? 'The provider request timed out.' : 'The network request failed before the provider answered.'
-    throw new ProviderCallError('network_error', message, { retryAfterSeconds: 30 })
+    const aborted = name === 'AbortError' || (error instanceof Error && /abort|timed? ?out/i.test(error.message))
+    const message = aborted ? 'The provider request timed out.' : 'The network request failed before the provider answered.'
+    throw new ProviderCallError('network_error', message, { retryAfterSeconds: 30, safeDetail: message })
   } finally {
     clearTimeout(timer)
   }

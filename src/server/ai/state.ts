@@ -8,6 +8,7 @@ import type { AiProviderName, AiProviderStatus, AiTaskKind } from '../../shared/
 import {
   PROVIDER_ORDER,
   PROVIDER_POLICIES,
+  monthlyCapKeys,
   nextMidnightIso,
   policyFor,
   quotaDayKey,
@@ -32,6 +33,7 @@ export interface AiProviderRow {
   quota_reset_at: string | null
   requests_processed: number
   requests_failed: number
+  consecutive_failures: number
   updated_at: string
 }
 
@@ -205,21 +207,38 @@ export interface UsageSnapshot {
   tokensToday: number
   requestsLastMinute: number
   tokensLastMinute: number
+  requestsThisMonth: number
+  tokensThisMonth: number
+  oldestMinuteRequestAt: string | null
 }
 
 export async function usageSnapshot(db: D1Database, provider: AiProviderName, now = new Date()): Promise<UsageSnapshot> {
   const dayKey = quotaDayKey(provider, now)
+  const { monthPrefix } = monthlyCapKeys(provider, now)
   const minuteAgo = new Date(now.getTime() - 60_000).toISOString()
+  // Conservative token accounting: a failed request may still have consumed
+  // tokens at the provider, so the larger of actual and estimated is counted.
   const today = await first<{ requests: number; tokens: number }>(
     db,
-    `SELECT COALESCE(SUM(request_sent), 0) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens
+    `SELECT COALESCE(SUM(request_sent), 0) AS requests,
+            COALESCE(SUM(CASE WHEN total_tokens > estimated_tokens THEN total_tokens ELSE estimated_tokens END), 0) AS tokens
        FROM ai_provider_usage WHERE provider = ? AND day_key = ?`,
     provider,
     dayKey,
   )
-  const minute = await first<{ requests: number; tokens: number }>(
+  const month = await first<{ requests: number; tokens: number }>(
     db,
-    `SELECT COALESCE(SUM(request_sent), 0) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens
+    `SELECT COALESCE(SUM(request_sent), 0) AS requests,
+            COALESCE(SUM(CASE WHEN total_tokens > estimated_tokens THEN total_tokens ELSE estimated_tokens END), 0) AS tokens
+       FROM ai_provider_usage WHERE provider = ? AND day_key LIKE ?`,
+    provider,
+    `${monthPrefix}%`,
+  )
+  const minute = await first<{ requests: number; tokens: number; oldest: string | null }>(
+    db,
+    `SELECT COALESCE(SUM(request_sent), 0) AS requests,
+            COALESCE(SUM(CASE WHEN total_tokens > estimated_tokens THEN total_tokens ELSE estimated_tokens END), 0) AS tokens,
+            MIN(CASE WHEN request_sent = 1 THEN created_at ELSE NULL END) AS oldest
        FROM ai_provider_usage WHERE provider = ? AND created_at >= ?`,
     provider,
     minuteAgo,
@@ -230,6 +249,9 @@ export async function usageSnapshot(db: D1Database, provider: AiProviderName, no
     tokensToday: today?.tokens ?? 0,
     requestsLastMinute: minute?.requests ?? 0,
     tokensLastMinute: minute?.tokens ?? 0,
+    requestsThisMonth: month?.requests ?? 0,
+    tokensThisMonth: month?.tokens ?? 0,
+    oldestMinuteRequestAt: minute?.oldest ?? null,
   }
 }
 
@@ -253,6 +275,8 @@ export async function recordProviderUsage(
     jobId?: string | null
     providerRequestId?: string | null
     dayKey?: string
+    estimatedTokens?: number
+    attempt?: number
   },
   now = new Date(),
 ): Promise<void> {
@@ -264,8 +288,9 @@ export async function recordProviderUsage(
       .prepare(
         `INSERT INTO ai_provider_usage (
            id, provider, model, task, day_key, status, request_sent, http_status, error_kind, error_message,
-           input_tokens, output_tokens, total_tokens, latency_ms, lead_id, screenshot_id, job_id, provider_request_id, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           input_tokens, output_tokens, total_tokens, latency_ms, lead_id, screenshot_id, job_id, provider_request_id, created_at,
+           estimated_tokens, attempt
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         newId(),
@@ -287,6 +312,8 @@ export async function recordProviderUsage(
         input.jobId ?? null,
         input.providerRequestId ?? null,
         created,
+        input.estimatedTokens ?? 0,
+        input.attempt ?? 1,
       ),
     ...(status === 'success'
       ? [
@@ -511,15 +538,25 @@ export async function noteProviderFailure(
   }
   const status = statusMap[kind] ?? 'outage'
   const permanent = ['invalid_credentials', 'insufficient_credits', 'unsupported_model'].includes(status)
+  const policy = policyFor(provider)
+  const current = await getProviderRow(db, provider)
+  const failures = (current?.consecutive_failures ?? 0) + 1
   let blockedUntil: string | null = null
   let quotaResetAt: string | null = null
   if (!permanent) {
     if (status === 'daily_quota_exhausted') {
-      const resetIso = nextMidnightIso(policyFor(provider).quotaTimezone, now)
+      const resetIso = nextMidnightIso(policy.quotaTimezone, now)
       quotaResetAt = resetIso
       blockedUntil = new Date(Math.max(now.getTime() + (retryAfterSeconds ?? 0) * 1000, Date.parse(resetIso))).toISOString()
     } else {
-      const seconds = Math.max(5, Math.min(retryAfterSeconds ?? 30, 900))
+      // Provider-specific cooldown: Retry-After (when supplied) is respected
+      // as the minimum wait; otherwise exponential backoff with jitter grows
+      // from the provider's base cooldown. Capped at 15 minutes.
+      const base = status === 'rate_limited' ? policy.rateLimitCooldownSeconds : policy.outageCooldownSeconds
+      const backoff = base * 2 ** Math.max(0, failures - 1)
+      const baseSeconds = retryAfterSeconds !== null && retryAfterSeconds !== undefined ? Math.max(5, retryAfterSeconds) : backoff
+      const jitter = Math.floor(Math.random() * Math.min(10, Math.max(1, baseSeconds * 0.2)))
+      const seconds = Math.max(5, Math.min(900, Math.max(baseSeconds, Math.min(backoff, 900)) + jitter))
       blockedUntil = new Date(now.getTime() + seconds * 1000).toISOString()
     }
   }
@@ -533,6 +570,9 @@ export async function noteProviderFailure(
     quota_reset_at: quotaResetAt,
     ...(model ? { model } : {}),
   })
+  // consecutive_failures is not part of updateProvider's patch type; write it
+  // directly so a successful call resets the backoff level.
+  await run(db, 'UPDATE ai_providers SET consecutive_failures = ? WHERE provider = ?', permanent ? 1 : failures, provider)
   return { status, blockedUntil, quotaResetAt }
 }
 
@@ -558,6 +598,7 @@ export async function noteProviderSuccess(
       ? { vision_model: model, model: row.model ?? model }
       : { model }),
   })
+  await run(db, 'UPDATE ai_providers SET consecutive_failures = 0 WHERE provider = ?', provider)
 }
 
 export {

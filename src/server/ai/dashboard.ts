@@ -45,6 +45,7 @@ function quotaStatusFor(
   }
   if (row.blocked_until && Date.parse(row.blocked_until) > now.getTime()) return 'blocked'
   if (snapshot.requestsToday >= policy.dailyRequestCap || snapshot.tokensToday >= policy.dailyTokenCap) return 'daily_exhausted'
+  if (snapshot.requestsThisMonth >= policy.monthlyRequestCap || snapshot.tokensThisMonth >= policy.monthlyTokenCap) return 'daily_exhausted'
   if (snapshot.requestsLastMinute >= policy.perMinuteRequestCap || snapshot.tokensLastMinute >= policy.tokensPerMinuteCap) return 'rate_limited'
   if (snapshot.requestsToday >= policy.dailyRequestCap * 0.8 || snapshot.requestsLastMinute >= policy.perMinuteRequestCap * 0.8) return 'near_limit'
   return 'available'

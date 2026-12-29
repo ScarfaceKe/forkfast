@@ -1,9 +1,10 @@
 // Central Forkfast AI router. Every external AI call in the application goes
 // through `runAiTask`. It selects the primary provider (Gemini) when verified
 // free capacity exists, fails over to Groq automatically, enforces hard free
-// caps before each request, persists usage and provider state, and throws
-// `AiProvidersUnavailableError` when both are temporarily unavailable so the
-// durable job queue can defer and resume the original workflow.
+// caps, provider concurrency and token reservations before each request,
+// persists usage and provider state, and throws `AiProvidersUnavailableError`
+// when both are temporarily unavailable so the durable job queue can defer
+// and resume the original workflow.
 import type { Env } from '../env'
 import type { AiProviderName, AiTaskKind } from '../../shared/ai'
 import {
@@ -13,8 +14,11 @@ import {
   chooseModel,
   classifyHttpError,
   eligibleFreeModels,
+  estimateInputTokens,
   isAiProvidersUnavailable,
+  jitteredDelayMs,
   nextMidnightIso,
+  nextMonthStartIso,
   nextRetryDelaySeconds,
   policyFor,
   quotaDayKey,
@@ -42,7 +46,9 @@ import {
   updateProvider,
   usageSnapshot,
   type AiProviderRow,
+  type UsageSnapshot,
 } from './state'
+import { acquireProviderLease, releaseProviderLease } from './concurrency'
 
 export interface AiTaskRequest {
   task: AiTaskKind
@@ -74,6 +80,7 @@ export interface AiTaskResult {
 }
 
 const MODEL_REFRESH_MS = 6 * 60 * 60 * 1000
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 function canCallProvider(env: Env, row: AiProviderRow | null, provider: AiProviderName): { ok: boolean; reason: string } {
   if (!providerKeyPresent(env, provider)) {
@@ -155,13 +162,35 @@ export async function refreshProviderModels(
   }
 }
 
+/**
+ * Local deployment override for the monthly cap. Tests use it to prove the
+ * guard without seeding thousands of rows. Production always uses the fixed
+ * policy cap.
+ */
+function localMonthlyCap(env: Env, provider: AiProviderName, key: 'AI_MONTHLY_REQUEST_CAP' | 'AI_MONTHLY_TOKEN_CAP', base: number): number {
+  if ((env.APP_ENV ?? '') === 'production') return base
+  const raw = (env as unknown as Record<string, unknown>)[`${key}_${provider.toUpperCase()}`]
+  const value = Number(raw)
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : base
+}
+
 function localQuotaBlock(
+  env: Env,
   provider: AiProviderName,
-  row: AiProviderRow,
-  snapshot: Awaited<ReturnType<typeof usageSnapshot>>,
+  snapshot: UsageSnapshot,
   now: Date,
 ): { blocked: boolean; status: 'rate_limited' | 'daily_quota_exhausted'; message: string; blockedUntil: string | null; quotaResetAt: string | null } {
   const policy = policyFor(provider)
+  const monthlyRequestCap = localMonthlyCap(env, provider, 'AI_MONTHLY_REQUEST_CAP', policy.monthlyRequestCap)
+  const monthlyTokenCap = localMonthlyCap(env, provider, 'AI_MONTHLY_TOKEN_CAP', policy.monthlyTokenCap)
+  if (snapshot.requestsThisMonth >= monthlyRequestCap || snapshot.tokensThisMonth >= monthlyTokenCap) {
+    const resetIso = nextMonthStartIso(policy.quotaTimezone, now)
+    const reason =
+      snapshot.requestsThisMonth >= monthlyRequestCap
+        ? `${policy.displayName} reached Forkfast's conservative free monthly request cap (${monthlyRequestCap}). Waiting for the next quota month.`
+        : `${policy.displayName} reached Forkfast's conservative free monthly token cap (${monthlyTokenCap}). Waiting for the next quota month.`
+    return { blocked: true, status: 'daily_quota_exhausted', message: reason, blockedUntil: resetIso, quotaResetAt: resetIso }
+  }
   if (snapshot.requestsToday >= policy.dailyRequestCap || snapshot.tokensToday >= policy.dailyTokenCap) {
     const resetIso = nextMidnightIso(policy.quotaTimezone, now)
     const reason =
@@ -171,24 +200,27 @@ function localQuotaBlock(
     return { blocked: true, status: 'daily_quota_exhausted', message: reason, blockedUntil: resetIso, quotaResetAt: resetIso }
   }
   if (snapshot.requestsLastMinute >= policy.perMinuteRequestCap) {
+    const oldest = snapshot.oldestMinuteRequestAt ? Date.parse(snapshot.oldestMinuteRequestAt) + 60_000 : now.getTime() + 60_000
+    const blockedUntil = new Date(Math.max(now.getTime() + 1000, oldest)).toISOString()
     return {
       blocked: true,
       status: 'rate_limited',
       message: `${policy.displayName} reached Forkfast's per-minute request cap (${policy.perMinuteRequestCap}/min). Backing off.`,
-      blockedUntil: new Date(now.getTime() + 60_000).toISOString(),
+      blockedUntil,
       quotaResetAt: null,
     }
   }
   if (snapshot.tokensLastMinute >= policy.tokensPerMinuteCap) {
+    const oldest = snapshot.oldestMinuteRequestAt ? Date.parse(snapshot.oldestMinuteRequestAt) + 60_000 : now.getTime() + 60_000
+    const blockedUntil = new Date(Math.max(now.getTime() + 1000, oldest)).toISOString()
     return {
       blocked: true,
       status: 'rate_limited',
       message: `${policy.displayName} reached Forkfast's per-minute token cap (${policy.tokensPerMinuteCap}/min). Backing off.`,
-      blockedUntil: new Date(now.getTime() + 60_000).toISOString(),
+      blockedUntil,
       quotaResetAt: null,
     }
   }
-  void row
   return { blocked: false, status: 'rate_limited', message: '', blockedUntil: null, quotaResetAt: null }
 }
 
@@ -202,10 +234,37 @@ function unavailableMessage(attempts: { provider: AiProviderName; status: string
   return `BOTH AI PROVIDERS TEMPORARILY UNAVAILABLE — ${lines.join(' | ')} — Processing will resume when verified free capacity becomes available.`
 }
 
+interface RequestBudget {
+  inputEstimate: number
+  maxOutputTokens: number
+  tokenReservation: number
+}
+
+function budgetFor(provider: AiProviderName, request: AiTaskRequest): RequestBudget {
+  const policy = policyFor(provider)
+  const schemaChars = request.jsonSchema ? JSON.stringify(request.jsonSchema).length : 0
+  const inputEstimate = estimateInputTokens(provider, {
+    systemChars: request.system.length,
+    promptChars: request.prompt.length,
+    schemaChars,
+    imageCount: request.images?.length ?? 0,
+  })
+  const requestedOutput = request.maxOutputTokens ?? (request.jsonSchema ? 4096 : 1024)
+  const maxOutputTokens = Math.max(128, Math.min(requestedOutput, policy.maxOutputTokensCap))
+  return { inputEstimate, maxOutputTokens, tokenReservation: inputEstimate + maxOutputTokens }
+}
+
+type ProviderOutcome =
+  | { ok: true; result: AiTaskResult }
+  | { ok: false; status: string; message: string; retryAfterSeconds: number | null }
+
 /**
  * Runs one AI task through the free-only router. Gemini is tried first when
- * it can serve the task; Groq is the automatic alternative. Never attempts a
- * provider whose daily quota, credentials or free-tier status is blocked.
+ * it can serve the task; Groq is the automatic alternative. Before any request
+ * (primary or fallback) the router checks classification, configuration,
+ * block/cooldown state, model suitability, local daily/monthly/per-minute
+ * limits, reserved in-flight tokens and the provider concurrency lease. Never
+ * retries authentication, billing, daily-quota or rate-limit failures.
  */
 export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest): Promise<AiTaskResult> {
   const started = Date.now()
@@ -229,7 +288,7 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
 
     // Expired blocks become available again only after their reset time. This is
     // automatic recovery: no manual switch is needed.
-    row = await clearExpiredBlocks(db, provider) ?? row
+    row = (await clearExpiredBlocks(db, provider)) ?? row
     const gate = canCallProvider(env, row, provider)
     if (!gate.ok) {
       attempts.push({ provider, status: row.status, message: gate.reason })
@@ -238,7 +297,8 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
 
     const now = new Date()
     if (row.blocked_until && Date.parse(row.blocked_until) > now.getTime()) {
-      earliestRetry = Math.min(earliestRetry, Math.ceil((Date.parse(row.blocked_until) - now.getTime()) / 1000))
+      const wait = Math.ceil((Date.parse(row.blocked_until) - now.getTime()) / 1000)
+      earliestRetry = Math.min(earliestRetry, wait)
       attempts.push({
         provider,
         status: row.status,
@@ -262,7 +322,7 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
     }
 
     const snapshot = await usageSnapshot(db, provider, now)
-    const localBlock = localQuotaBlock(provider, row, snapshot, now)
+    const localBlock = localQuotaBlock(env, provider, snapshot, now)
     if (localBlock.blocked) {
       await recordProviderUsage(db, {
         provider,
@@ -275,6 +335,7 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
         leadId: request.leadId,
         screenshotId: request.screenshotId,
         jobId: request.jobId,
+        estimatedTokens: 0,
       }, now)
       await updateProvider(db, provider, {
         status: localBlock.status,
@@ -285,17 +346,103 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
         last_error: localBlock.message,
         last_error_at: now.toISOString(),
       })
-      if (localBlock.blockedUntil) {
-        earliestRetry = Math.min(earliestRetry, Math.max(1, Math.ceil((Date.parse(localBlock.blockedUntil) - now.getTime()) / 1000)))
-      } else {
-        earliestRetry = Math.min(earliestRetry, 60)
-      }
+      const wait = localBlock.blockedUntil
+        ? Math.max(1, Math.ceil((Date.parse(localBlock.blockedUntil) - now.getTime()) / 1000))
+        : 60
+      earliestRetry = Math.min(earliestRetry, wait)
       attempts.push({ provider, status: localBlock.status, message: localBlock.message })
       continue
     }
 
-    // A real request is about to be sent. Log it against the provider's quota
-    // even if the network fails, which keeps local accounting conservative.
+    const budget = budgetFor(provider, request)
+
+    // Provider-specific queue and concurrency lease. A request must fit the
+    // remaining per-minute request AND token allowance (including worst-case
+    // output tokens) before it is sent.
+    const lease = await acquireProviderLease(db, {
+      provider,
+      task: request.task,
+      jobId: request.jobId ?? null,
+      tokenReservation: budget.tokenReservation,
+      tokensLastMinute: snapshot.tokensLastMinute,
+      requestsLastMinute: snapshot.requestsLastMinute,
+      maxWaitMs: 2500,
+    })
+    if (!lease.ok) {
+      await recordProviderUsage(db, {
+        provider,
+        model: chosenModel,
+        task: request.task,
+        status: 'blocked',
+        requestSent: false,
+        errorKind: lease.reason,
+        errorMessage: lease.message,
+        leadId: request.leadId,
+        screenshotId: request.screenshotId,
+        jobId: request.jobId,
+        estimatedTokens: 0,
+      }, new Date())
+      earliestRetry = Math.min(earliestRetry, lease.retryAfterSeconds)
+      attempts.push({ provider, status: 'rate_limited', message: lease.message })
+      continue
+    }
+
+    let outcome: ProviderOutcome
+    try {
+      outcome = await runProviderAttempts({
+        env,
+        db,
+        provider,
+        request,
+        chosenModel,
+        budget,
+        started,
+        priorAttempts: attempts,
+        policy,
+      })
+    } finally {
+      await releaseProviderLease(db, lease.leaseId)
+    }
+
+    if (outcome.ok) return outcome.result
+
+    attempts.push({ provider, status: outcome.status, message: outcome.message })
+    if (outcome.retryAfterSeconds !== null) {
+      earliestRetry = Math.min(earliestRetry, Math.max(1, outcome.retryAfterSeconds))
+    }
+  }
+
+  // Both providers are unavailable within verified free capacity. Set the
+  // active provider to none; the caller's durable job is deferred by the queue.
+  await setActiveProvider(db, 'none', 'both_unavailable', unavailableMessage(attempts), request.task).catch(() => undefined)
+  const both = attempts.filter((entry) => entry.provider === 'gemini' || entry.provider === 'groq')
+  const retry = Number.isFinite(earliestRetry) ? Math.max(1, Math.min(earliestRetry, 900)) : aiRetryDelaySeconds(1)
+  throw new AiProvidersUnavailableError(unavailableMessage(both), both, retry)
+}
+
+interface AttemptContext {
+  env: Env
+  db: D1Database
+  provider: AiProviderName
+  request: AiTaskRequest
+  chosenModel: string
+  budget: RequestBudget
+  started: number
+  priorAttempts: { provider: AiProviderName; status: string; message: string }[]
+  policy: ReturnType<typeof policyFor>
+}
+
+/**
+ * Bounded provider attempts for one task. Transient fast failures (5xx /
+ * network) get at most `maxTransientRetries` retries with jittered backoff.
+ * Timeouts, rate limits, auth failures, billing blocks, daily quotas, bad
+ * requests and malformed responses are never retried on the same provider in
+ * this run; the router classifies them and moves to the fallback or queue.
+ */
+async function runProviderAttempts(ctx: AttemptContext): Promise<ProviderOutcome> {
+  const { env, db, provider, request, chosenModel, budget, started, priorAttempts, policy } = ctx
+  let lastOutcome: ProviderOutcome | null = null
+  for (let attempt = 1; attempt <= policy.maxTransientRetries + 1; attempt += 1) {
     try {
       const result = await generateWithProvider(env, provider, {
         model: chosenModel,
@@ -304,8 +451,9 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
         images: request.images,
         jsonSchema: request.jsonSchema,
         schemaName: request.schemaName,
-        maxOutputTokens: request.maxOutputTokens,
+        maxOutputTokens: budget.maxOutputTokens,
         temperature: request.temperature,
+        timeoutMs: policy.requestTimeoutMs,
       })
       const latencyMs = Date.now() - started
 
@@ -333,6 +481,8 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
             screenshotId: request.screenshotId,
             jobId: request.jobId,
             providerRequestId: result.providerRequestId,
+            estimatedTokens: budget.tokenReservation,
+            attempt,
           }, new Date())
           await updateProvider(db, provider, {
             status: 'insufficient_credits',
@@ -341,8 +491,43 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
             last_error_at: new Date().toISOString(),
             blocked_until: null,
           })
-          attempts.push({ provider, status: 'insufficient_credits', message })
-          continue
+          return { ok: false, status: 'insufficient_credits', message, retryAfterSeconds: null }
+        }
+      }
+
+      let json: unknown = null
+      if (request.jsonSchema) {
+        try {
+          json = parseJsonText(result.text)
+        } catch (error) {
+          const info = providerErrorMessage(error)
+          await recordProviderUsage(db, {
+            provider,
+            model: result.model,
+            task: request.task,
+            status: 'failed',
+            requestSent: true,
+            httpStatus: result.httpStatus,
+            errorKind: 'invalid_response',
+            errorMessage: info.message,
+            inputTokens: result.inputTokens,
+            outputTokens: result.outputTokens,
+            totalTokens: result.totalTokens,
+            latencyMs,
+            leadId: request.leadId,
+            screenshotId: request.screenshotId,
+            jobId: request.jobId,
+            providerRequestId: result.providerRequestId,
+            estimatedTokens: budget.tokenReservation,
+            attempt,
+          }, new Date())
+          const failure = await noteProviderFailure(db, provider, 'invalid_response', info.message, info.retryAfterSeconds, result.model, new Date())
+          return {
+            ok: false,
+            status: failure.status,
+            message: info.message,
+            retryAfterSeconds: failure.blockedUntil ? Math.max(1, Math.ceil((Date.parse(failure.blockedUntil) - Date.now()) / 1000)) : 30,
+          }
         }
       }
 
@@ -361,33 +546,31 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
         screenshotId: request.screenshotId,
         jobId: request.jobId,
         providerRequestId: result.providerRequestId,
+        estimatedTokens: budget.tokenReservation,
+        attempt,
       }, new Date())
       await noteProviderSuccess(db, provider, result.model, request.task, new Date())
-
-      let json: unknown = null
-      if (request.jsonSchema) {
-        try {
-          json = parseJsonText(result.text)
-        } catch (error) {
-          const info = providerErrorMessage(error)
-          await noteProviderFailure(db, provider, info.kind, info.message, info.retryAfterSeconds, result.model, new Date())
-          attempts.push({ provider, status: 'invalid_response', message: info.message })
-          continue
-        }
-      }
-
-      await setActiveProvider(db, provider, attempts.length ? 'failover' : 'primary', attempts.length ? attempts[attempts.length - 1].message : 'Primary provider with verified free capacity.', request.task)
-      return {
-        text: result.text,
-        json,
+      await setActiveProvider(
+        db,
         provider,
-        model: result.model,
-        inputTokens: result.inputTokens,
-        outputTokens: result.outputTokens,
-        totalTokens: result.totalTokens,
-        latencyMs,
-        httpStatus: result.httpStatus,
-        providerRequestId: result.providerRequestId,
+        priorAttempts.length ? 'failover' : 'primary',
+        priorAttempts.length ? priorAttempts[priorAttempts.length - 1].message : 'Primary provider with verified free capacity.',
+        request.task,
+      )
+      return {
+        ok: true,
+        result: {
+          text: result.text,
+          json,
+          provider,
+          model: result.model,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          totalTokens: result.totalTokens,
+          latencyMs,
+          httpStatus: result.httpStatus,
+          providerRequestId: result.providerRequestId,
+        },
       }
     } catch (error) {
       const info = providerErrorMessage(error)
@@ -405,26 +588,24 @@ export async function runAiTask(env: Env, db: D1Database, request: AiTaskRequest
         leadId: request.leadId,
         screenshotId: request.screenshotId,
         jobId: request.jobId,
+        estimatedTokens: budget.tokenReservation,
+        attempt,
       }, new Date())
+
+      const transient = info.kind === 'outage' || info.kind === 'network_error'
+      const timedOut = /timed out/i.test(info.message)
+      if (transient && !timedOut && attempt <= policy.maxTransientRetries) {
+        lastOutcome = { ok: false, status: 'outage', message: info.message, retryAfterSeconds: null }
+        await sleep(jitteredDelayMs(300 * 2 ** (attempt - 1), 1500))
+        continue
+      }
+
       const failure = await noteProviderFailure(db, provider, info.kind, info.message, info.retryAfterSeconds, chosenModel, new Date())
-      const wait = failure.blockedUntil
-        ? Math.max(1, Math.ceil((Date.parse(failure.blockedUntil) - Date.now()) / 1000))
-        : 30
-      earliestRetry = Math.min(earliestRetry, wait)
-      attempts.push({ provider, status: failure.status, message: info.message })
-      // The active provider changes only when another provider actually succeeds
-      // (or when both fail and routing moves to the queue), so switch history
-      // records real transitions rather than an unconfirmed guess.
-      continue
+      const wait = failure.blockedUntil ? Math.max(1, Math.ceil((Date.parse(failure.blockedUntil) - Date.now()) / 1000)) : 30
+      return { ok: false, status: failure.status, message: info.message, retryAfterSeconds: wait }
     }
   }
-
-  // Both providers are unavailable within verified free capacity. Set the
-  // active provider to none; the caller's durable job is deferred by the queue.
-  await setActiveProvider(db, 'none', 'both_unavailable', unavailableMessage(attempts), request.task).catch(() => undefined)
-  const both = attempts.filter((entry) => entry.provider === 'gemini' || entry.provider === 'groq')
-  const retry = Number.isFinite(earliestRetry) ? Math.max(1, Math.min(earliestRetry, 900)) : 60
-  throw new AiProvidersUnavailableError(unavailableMessage(both), both, retry)
+  return lastOutcome ?? { ok: false, status: 'outage', message: `${provider} did not complete the request.`, retryAfterSeconds: 30 }
 }
 
 /**
@@ -444,7 +625,7 @@ export async function aiCapacitySummary(env: Env, db: D1Database): Promise<{ ava
       providers.push({ provider, available: false, reason: gate.reason })
       continue
     }
-    const checked = row ? await clearExpiredBlocks(db, provider) ?? row : null
+    const checked = row ? (await clearExpiredBlocks(db, provider)) ?? row : null
     const secondGate = canCallProvider(env, checked, provider)
     if (!secondGate.ok) {
       providers.push({ provider, available: false, reason: secondGate.reason })

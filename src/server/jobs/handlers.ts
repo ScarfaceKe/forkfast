@@ -220,10 +220,12 @@ export async function runDueJobs(
       const timeout =
         options.handlerTimeoutMs ??
         (job.type === 'research.run'
-          ? 120_000
-          : job.type === 'lead.screenshot.process' || job.type === 'lead.sales.prepare' || job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
-            ? 60_000
-            : 20_000)
+          ? 180_000
+          : job.type === 'lead.screenshot.process'
+            ? 200_000
+            : job.type === 'lead.sales.prepare' || job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
+              ? 90_000
+              : 20_000)
       const result = await withTimeout(handler({ job, env, db }), timeout)
       await completeJob(db, job, result)
       succeeded += 1

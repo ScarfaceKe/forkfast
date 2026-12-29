@@ -2213,4 +2213,27 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // Reliability hardening for the central AI router: per-provider concurrency
+  // leases with token reservations, conservative token accounting for failed
+  // requests, and consecutive-failure tracking for exponential backoff.
+  {
+    version: 29,
+    name: 'ai_router_concurrency_leases_and_backoff',
+    statements: [
+      `ALTER TABLE ai_providers ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE ai_provider_usage ADD COLUMN estimated_tokens INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE ai_provider_usage ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1`,
+      `CREATE TABLE IF NOT EXISTS ai_provider_leases (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL CHECK (provider IN ('gemini', 'groq')),
+        task TEXT NOT NULL,
+        job_id TEXT,
+        token_reservation INTEGER NOT NULL DEFAULT 0,
+        acquired_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_provider_leases_provider_expires ON ai_provider_leases (provider, expires_at)`,
+    ],
+  },
+
 ]

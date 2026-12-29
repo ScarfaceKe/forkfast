@@ -20,3 +20,4 @@ export {
 } from './state'
 export type { AiTaskRequest, AiTaskResult } from './router'
 export type { AiImageInput } from './adapters'
+export { acquireProviderLease, releaseProviderLease } from './concurrency'

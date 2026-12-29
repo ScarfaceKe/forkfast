@@ -14,6 +14,21 @@ export interface ProviderPolicy {
   perMinuteRequestCap: number
   tokensPerMinuteCap: number
   dailyTokenCap: number
+  /** Conservative local monthly caps, below the free-tier daily cap times the month. */
+  monthlyRequestCap: number
+  monthlyTokenCap: number
+  /** Maximum in-flight requests for this provider across all workers. */
+  maxConcurrentRequests: number
+  /** Per-request network timeout for this provider. */
+  requestTimeoutMs: number
+  /** Output cap for this provider so the token reservation stays below free limits. */
+  maxOutputTokensCap: number
+  /** Default cooldown after a temporary rate limit (used when no Retry-After exists). */
+  rateLimitCooldownSeconds: number
+  /** Default cooldown after a provider outage or network failure. */
+  outageCooldownSeconds: number
+  /** Bounded same-provider retries for fast transient failures (5xx / network). */
+  maxTransientRetries: number
   /** Daily window timezone for local quota accounting. */
   quotaTimezone: 'America/Los_Angeles' | 'UTC'
 }
@@ -31,6 +46,16 @@ const GEMINI_POLICY: ProviderPolicy = {
   perMinuteRequestCap: 10,
   tokensPerMinuteCap: 180_000,
   dailyTokenCap: 3_000_000,
+  monthlyRequestCap: 13_500,
+  monthlyTokenCap: 90_000_000,
+  maxConcurrentRequests: 2,
+  // Vision requests with a large JSON schema can be slow. A 60s timeout
+  // caused avoidable fallbacks, so Gemini gets 90s per request.
+  requestTimeoutMs: 90_000,
+  maxOutputTokensCap: 6000,
+  rateLimitCooldownSeconds: 45,
+  outageCooldownSeconds: 20,
+  maxTransientRetries: 1,
   quotaTimezone: 'America/Los_Angeles',
 }
 
@@ -46,6 +71,16 @@ const GROQ_POLICY: ProviderPolicy = {
   perMinuteRequestCap: 8,
   tokensPerMinuteCap: 6_000,
   dailyTokenCap: 190_000,
+  monthlyRequestCap: 2_700,
+  monthlyTokenCap: 5_700_000,
+  // Groq's free vision model has a 7,000 input-token/minute limit. One
+  // vision request at a time keeps the reservation inside the free cap.
+  maxConcurrentRequests: 1,
+  requestTimeoutMs: 60_000,
+  maxOutputTokensCap: 2048,
+  rateLimitCooldownSeconds: 30,
+  outageCooldownSeconds: 20,
+  maxTransientRetries: 1,
   quotaTimezone: 'UTC',
 }
 
@@ -341,6 +376,66 @@ export function secondsUntilNextMidnight(provider: AiProviderName, now = new Dat
   return Math.max(1, Math.ceil((Date.parse(nextMidnightIso(policyFor(provider).quotaTimezone, now)) - now.getTime()) / 1000))
 }
 
+/**
+ * Exponential backoff with jitter. Jitter spreads retries so several queued
+ * jobs do not hit a recovered provider at the same moment.
+ */
 export function nextRetryDelaySeconds(attempt: number, base = 30, max = 900): number {
-  return Math.min(max, Math.max(base, base * 2 ** Math.max(0, attempt)))
+  const exponential = Math.min(max, Math.max(base, base * 2 ** Math.max(0, attempt)))
+  const jitter = Math.floor(Math.random() * Math.min(10, Math.max(1, exponential * 0.2)))
+  return Math.min(max, exponential + jitter)
+}
+
+/** Conservative input-token estimate for preflight reservations. */
+export function estimateInputTokens(
+  provider: AiProviderName,
+  parts: { systemChars: number; promptChars: number; schemaChars: number; imageCount: number },
+): number {
+  const textTokens = Math.ceil((parts.systemChars + parts.promptChars + parts.schemaChars) / 4)
+  // Images are charged a flat conservative allowance rather than the base64
+  // byte length, which is not proportional to vision tokens.
+  const imageTokens = parts.imageCount * (provider === 'groq' ? 1500 : 1200)
+  return textTokens + imageTokens
+}
+
+export function monthlyCapKeys(provider: AiProviderName, now = new Date()): { monthPrefix: string } {
+  const zone = policyFor(provider).quotaTimezone
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(now)
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+  return { monthPrefix: `${get('year')}-${get('month')}-` }
+}
+
+/** First moment of the next month in the provider's quota timezone. */
+export function nextMonthStartIso(timeZone: 'America/Los_Angeles' | 'UTC', now = new Date()): string {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const parts = fmt.formatToParts(now)
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0)
+  const target = new Date(Date.UTC(get('year'), get('month'), 1, 0, 0, 0))
+  let guess = new Date(target.getTime())
+  for (let i = 0; i < 3; i += 1) {
+    const zoned = fmt.formatToParts(guess)
+    const val = (type: string) => Number(zoned.find((part) => part.type === type)?.value ?? 0)
+    const delta = target.getTime() - Date.UTC(val('year'), val('month') - 1, val('day'), val('hour'), val('minute'), val('second'))
+    if (delta === 0) break
+    guess = new Date(guess.getTime() + delta)
+  }
+  return guess.toISOString()
+}
+
+export function jitteredDelayMs(baseMs: number, capMs: number): number {
+  const bounded = Math.max(0, Math.min(baseMs, capMs))
+  return Math.round(bounded + Math.random() * Math.min(400, Math.max(50, bounded * 0.3)))
 }

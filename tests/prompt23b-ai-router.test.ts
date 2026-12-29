@@ -218,7 +218,7 @@ beforeEach(async () => {
   fixture = { businessName: 'Fixture Grill', phone: '0712345678', category: 'restaurant' }
   await run(db(), 'DELETE FROM ai_provider_usage')
   await run(db(), 'DELETE FROM ai_provider_switches')
-  await run(db(), "UPDATE ai_providers SET status = 'available', status_reason = NULL, blocked_until = NULL, quota_reset_at = NULL, last_error = NULL, last_error_at = NULL, models_json = '[]', last_model_refresh_at = NULL")
+  await run(db(), "UPDATE ai_providers SET status = 'available', status_reason = NULL, blocked_until = NULL, quota_reset_at = NULL, last_error = NULL, last_error_at = NULL, models_json = '[]', last_model_refresh_at = NULL, consecutive_failures = 0")
   await run(db(), "UPDATE ai_router_state SET active_provider = 'none', last_recovery_at = NULL, last_recovery_detail = NULL WHERE id = 'default'")
   // Clear queued/screenshot fixtures between scenarios.
   await run(db(), 'DELETE FROM jobs')

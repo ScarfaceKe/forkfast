@@ -238,7 +238,8 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
           <input className="border px-2 py-1" placeholder="Phone number (e.g. 0740413458 or 254740413458)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
           <button type="button" onClick={requestPairingCode} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50" disabled={serviceBusy || !pairingPhone}>Get pairing code</button>
         </div>
-        <p className="text-xs text-gray-500">Enter your WhatsApp number. You can type it as 0740413458 or 254740413458. Then open WhatsApp on your phone, go to Linked Devices, tap "Link with phone number", and enter the code shown above.</p>
+        <p className="text-xs text-gray-500">Enter your WhatsApp number. You can type it as 0740413458 or 254740413458. Then open WhatsApp on your phone, go to Linked Devices, tap "Link with phone number", and enter the code shown above within 60 seconds.</p>
+        <p className="text-xs text-amber-600">If you see "rate-limited", wait 30-60 minutes before trying again. WhatsApp limits how often pairing codes can be requested.</p>
         <p className="text-xs text-gray-500">Scan the QR code above, or request a pairing code and enter it in WhatsApp (Linked Devices → Link with phone number). The connection persists across restarts.</p>
       </section>
 

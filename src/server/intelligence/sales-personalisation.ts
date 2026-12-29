@@ -26,7 +26,7 @@ export interface SalesPlan {
   outreachRecommended: boolean
 }
 
-const signOff = '— Forkfast, online ordering websites for food businesses'
+const signOff = '— My Restaurant, online ordering websites for food businesses'
 
 function placeOf(ctx: SalesContext): string {
   const pieces = [ctx.branch, ctx.shoppingMall, ctx.town, ctx.county].filter(
@@ -125,7 +125,7 @@ export function buildSalesPlan(audit: WebsiteAuditDto, ctx: SalesContext): Sales
     return {
       scenario: 'no_website',
       priority: 'high',
-      strategy: 'No website URL was found in the submitted information. Introduce Forkfast as a way to establish a professional online-ordering presence using the verified name, menu and location. Do not claim the business definitely has no website elsewhere.',
+      strategy: 'No website URL was found in the submitted information. Introduce My Restaurant as a way to establish a professional online-ordering presence using the verified name, menu and location. Do not claim the business definitely has no website elsewhere.',
       outreachRecommended: true,
       introText: `Hello ${name} team,\n\nI came across ${ctx.businessName || name}${where}. I could not find a website link in the details I checked, so ${preview ? preview.charAt(0).toLowerCase() + preview.slice(1) : 'I can put together a short preview'} showing how customers could browse your menu and place orders online.\n\nIf it is useful, I can adjust the preview with your own menu and photos. Would that be worth a look?\n\n${signOff}`,
     }

@@ -59,7 +59,7 @@ export interface Env {
   EMAIL_API_BASE_URL?: string
   /** Base URL of the separate Baileys Node.js service. Empty disables WhatsApp. */
   WHATSAPP_SERVICE_URL?: string
-  /** Shared secret for server-to-server calls between Forkfast and the Baileys service. */
+  /** Shared secret for server-to-server calls between My Restaurant and the Baileys service. */
   WHATSAPP_SERVICE_SECRET?: string
   /** Maximum inbound media size in bytes the service may push (default 5 MB). */
   WHATSAPP_MEDIA_MAX_BYTES?: string

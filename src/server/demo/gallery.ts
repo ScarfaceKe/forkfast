@@ -57,7 +57,7 @@ export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Forkfast — All category previews</title>
+<title>My Restaurant — All category previews</title>
 <style>
   * { box-sizing: border-box; }
   :root { --ink: #121813; --muted: #535b55; --line: #e4e5df; --bg: #f5f4f0; --card: #ffffff; --forest: #104a2f; --sun: #f7c32e; }
@@ -105,9 +105,9 @@ export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
 <div class="wrap">
   <header class="top">
     <div>
-      <span class="eyebrow">Forkfast · Demo preview gallery</span>
+      <span class="eyebrow">My Restaurant · Demo preview gallery</span>
       <h1>All ${items.length} category previews</h1>
-      <p class="lede">Every card below is the real demo page for that category, generated from the live preview code and its shared photo map. All categories use the same Forkfast main site (burger site) style and effects: deep forest green, sun yellow buttons, the Outfit font, scroll-reveal motion, floating hero picture, hover lifts and sticky header shadow. Only the hero picture changes per category. Customers can pick any of the 6 colour themes on each preview, and the choice is saved to the preview and checkout.</p>
+      <p class="lede">Every card below is the real demo page for that category, generated from the live preview code and its shared photo map. All categories use the same My Restaurant main site (burger site) style and effects: deep forest green, sun yellow buttons, the Outfit font, scroll-reveal motion, floating hero picture, hover lifts and sticky header shadow. Only the hero picture changes per category. Customers can pick any of the 6 colour themes on each preview, and the choice is saved to the preview and checkout.</p>
     </div>
     <div class="stats">
       <div class="stat"><strong>${items.length} / ${items.length}</strong><span>categories generated</span></div>
@@ -117,7 +117,7 @@ export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
     </div>
   </header>
   <div class="notice">
-    <span><b>Style rule:</b> every category uses the main Forkfast burger site style, motion and effects; only the hero picture changes. All previews and launched sites share the same phone, tablet, desktop and iMac layout</span>
+    <span><b>Style rule:</b> every category uses the main My Restaurant burger site style, motion and effects; only the hero picture changes. All previews and launched sites share the same phone, tablet, desktop and iMac layout</span>
     <span><b>Themes:</b> ${DEMO_THEMES.map((theme) => escapeHtml(theme.label)).join(' · ')}</span>
   </div>
   <main class="grid">

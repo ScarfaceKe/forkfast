@@ -8,7 +8,7 @@ export const DEMO_THEMES = [
 ] as const
 export type DemoThemeKey = (typeof DEMO_THEMES)[number]['key']
 
-// Rule: every category preview uses the main Forkfast burger site layout and
+// Rule: every category preview uses the main My Restaurant burger site layout and
 // motion by default. The category changes the hero picture (and menu content).
 // Customers can still pick any of the colour themes below, and the choice sticks.
 export const DEMO_STYLE_THEME: DemoThemeKey = 'deep-green-gold'

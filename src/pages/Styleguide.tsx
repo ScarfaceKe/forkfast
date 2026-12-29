@@ -153,7 +153,7 @@ export function Styleguide() {
 
   return (
     <>
-      <PageHeader title="Style guide" body="The Forkfast design system, drawn with the real components. Hover, focus and pressed states are pinned with data-force.">
+      <PageHeader title="Style guide" body="The My Restaurant design system, drawn with the real components. Hover, focus and pressed states are pinned with data-force.">
         <nav aria-label="Style guide sections" className="mt-8 flex flex-wrap gap-2">
           {NAV.map((n) => (
             <a key={n} href={`#${n}`} className="round inline-flex h-10 items-center rounded-full border border-white/30 px-4 text-[14px] capitalize hover:bg-white hover:text-forest">

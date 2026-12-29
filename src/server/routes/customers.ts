@@ -554,8 +554,8 @@ export function createPublicCustomerRoutes() {
 
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
     const type = typeof body?.type === 'string' ? body.type : 'general'
-    const subject = typeof body?.subject === 'string' ? body.subject : 'Forkfast Notification'
-    const message = typeof body?.body === 'string' ? body.body : 'This is a test notification from Forkfast.'
+    const subject = typeof body?.subject === 'string' ? body.subject : 'My Restaurant Notification'
+    const message = typeof body?.body === 'string' ? body.body : 'This is a test notification from My Restaurant.'
 
     const { sendCustomerNotification } = await import('../customers/service')
     const result = await sendCustomerNotification(c.env, db, websiteId, type, subject, message)

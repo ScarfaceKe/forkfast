@@ -14,7 +14,7 @@ const ENV_VARS: { name: string; scope: string; note: string }[] = [
   { name: 'JOBS_TICK_SECRET', scope: 'secret', note: 'Shared secret for POST /api/internal/tick. Research only runs when the scheduler calls it.' },
   { name: 'GOOGLE_GEMINI_KEY', scope: 'secret', note: 'Primary free-tier AI provider (Gemini). Never exposed to the browser or logs.' },
   { name: 'GROQ_API_KEY', scope: 'secret', note: 'Automatic free-tier fallback AI provider (Groq). Never exposed to the browser or logs.' },
-  { name: 'GEMINI_FREE_TIER_CONFIRMED / GROQ_FREE_TIER_CONFIRMED', scope: 'config', note: 'Must be true before a provider may be called. Keeps Forkfast zero-paid.' },
+  { name: 'GEMINI_FREE_TIER_CONFIRMED / GROQ_FREE_TIER_CONFIRMED', scope: 'config', note: 'Must be true before a provider may be called. Keeps My Restaurant zero-paid.' },
   { name: 'AI_PROVIDER / AI_MODEL', scope: 'config', note: 'Legacy research settings; external AI now uses the central Gemini/Groq free-only router.' },
   { name: 'AI_INPUT_USD_PER_MTOK, AI_OUTPUT_USD_PER_MTOK', scope: 'config', note: 'Optional pricing inputs used for cost estimates; zero records tokens only.' },
   { name: 'BUSINESS_TIMEZONE', scope: 'config', note: 'Defaults to Africa/Nairobi.' },

@@ -1,7 +1,7 @@
 // Dedicated field-level comparison of Gemini and Groq results.
 //
 // When both providers produce a result for the same extraction or verification
-// task, Forkfast must never silently overwrite one result with the other. This
+// task, My Restaurant must never silently overwrite one result with the other. This
 // module preserves both original responses, compares individual extracted
 // fields, records matches and conflicts separately, keeps evidence and source
 // information for each provider, records confidence separately, and flags

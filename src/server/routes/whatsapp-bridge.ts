@@ -12,14 +12,14 @@ async function verify(request: Request, env: Env): Promise<void> {
   if (!secret) throw new ApiError(503, 'service_not_configured', 'WHATSAPP_SERVICE_SECRET is not configured.')
   const auth = request.headers.get('Authorization') ?? ''
   if (auth !== `Bearer ${secret}`) throw new ApiError(401, 'unauthorized', 'Invalid service credentials.')
-  const signature = request.headers.get('X-Forkfast-Signature') ?? ''
+  const signature = request.headers.get('X-My-Restaurant-Signature') ?? ''
   const body = await request.clone().text()
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])
   const sigBytes = new Uint8Array(signature.match(/.{1,2}/g)?.map((b) => parseInt(b, 16)) ?? [])
   const ok = await crypto.subtle.verify('HMAC', key, sigBytes, new TextEncoder().encode(body))
   if (!ok) throw new ApiError(401, 'bad_signature', 'Invalid request signature.')
   // replay window
-  const ts = request.headers.get('X-Forkfast-Timestamp')
+  const ts = request.headers.get('X-My-Restaurant-Timestamp')
   if (ts) {
     const age = Math.abs(Date.now() - Number(ts))
     if (!Number.isFinite(age) || age > 5 * 60 * 1000) throw new ApiError(401, 'stale_request', 'Request timestamp outside the allowed window.')

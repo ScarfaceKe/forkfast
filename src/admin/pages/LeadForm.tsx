@@ -256,7 +256,7 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
       {!id && entryMode === 'screenshots' ? (
         <Card
           title="Submit screenshots"
-          description="Pick one or several screenshots from your phone gallery or computer. Forkfast stores each original, reads it with vision, creates one independent lead per phone number, inspects any website and prepares a personalised preview."
+          description="Pick one or several screenshots from your phone gallery or computer. My Restaurant stores each original, reads it with vision, creates one independent lead per phone number, inspects any website and prepares a personalised preview."
         >
           <ScreenshotIntakeForm canWrite={canWrite} />
         </Card>

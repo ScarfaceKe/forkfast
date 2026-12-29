@@ -48,14 +48,14 @@
       "path": "./dist/food_ordering/assets/service-Cit0nxm-.js"
     },
     {
-      "name": "assets/service-DZ-OI8Ya.js",
+      "name": "assets/service-D3tZpNiR.js",
       "type": "esm",
-      "path": "./dist/food_ordering/assets/service-DZ-OI8Ya.js"
+      "path": "./dist/food_ordering/assets/service-D3tZpNiR.js"
     },
     {
-      "name": "assets/worker-entry-CpcqCzNy.js",
+      "name": "assets/worker-entry-GwX_ek_3.js",
       "type": "esm",
-      "path": "./dist/food_ordering/assets/worker-entry-CpcqCzNy.js"
+      "path": "./dist/food_ordering/assets/worker-entry-GwX_ek_3.js"
     }
   ],
   "assetsDirectory": "./dist/client",

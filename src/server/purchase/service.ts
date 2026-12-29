@@ -145,7 +145,7 @@ export async function startCheckout(env: Env, db: D1Database, previewId: string,
     PhoneNumber: customerPhone,
     CallBackURL: env.MPESA_CALLBACK_URL,
     AccountReference: preview.business_name.slice(0, 12),
-    TransactionDesc: 'Forkfast website',
+    TransactionDesc: 'My Restaurant website',
   }
   const res = await fetch(`${baseUrl(env)}/mpesa/stkpush/v1/processrequest`, {
     method: 'POST',

@@ -1,5 +1,5 @@
 // Zero-paid policy, conservative free-tier caps and provider error vocabulary.
-// Caps are intentionally BELOW the documented free limits so Forkfast stops
+// Caps are intentionally BELOW the documented free limits so My Restaurant stops
 // before any billable overage is possible. Nothing in this file enables a
 // paid model, billing, credits or an upgrade.
 import type { AiProviderName, AiTaskKind } from '../../shared/ai'

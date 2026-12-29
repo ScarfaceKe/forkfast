@@ -21,13 +21,13 @@ async function hook(body: Record<string, unknown>) {
   const raw = JSON.stringify(body)
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('w'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const sig = hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))
-  return emailWebhookRoutes.fetch(new Request(`${origin}/`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forkfast-Signature': sig }, body: raw }), env(), executionContext)
+  return emailWebhookRoutes.fetch(new Request(`${origin}/`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-My-Restaurant-Signature': sig }, body: raw }), env(), executionContext)
 }
 beforeAll(async () => { ctx = await createTestEnv(); await runMigrations(ctx.env.DB!) })
 afterAll(async () => { await ctx.dispose() })
 
 async function setupDomain() {
-  const r = await call('/email/settings', { ...json({ provider: 'test', fromName: 'Forkfast', fromEmail: 'sales@forkfast.example', replyTo: 'sales@forkfast.example', sendingDomain: 'forkfast.example', inboundAddress: 'r@inbound.forkfast.example', timezone: 'Africa/Nairobi', dailySendLimit: 50, followupEnabled: true }, 'PUT') })
+  const r = await call('/email/settings', { ...json({ provider: 'test', fromName: 'My Restaurant', fromEmail: 'sales@forkfast.example', replyTo: 'sales@forkfast.example', sendingDomain: 'forkfast.example', inboundAddress: 'r@inbound.forkfast.example', timezone: 'Africa/Nairobi', dailySendLimit: 50, followupEnabled: true }, 'PUT') })
   expect(r.status).toBe(200)
   const v = await call('/email/settings/domain', json({ action: 'verify', note: 'QA' }))
   expect(v.status).toBe(200)

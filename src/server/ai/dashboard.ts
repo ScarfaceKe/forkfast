@@ -154,7 +154,7 @@ export async function getAiDashboard(env: Env, db: D1Database): Promise<AiDashbo
         `Groq: ${groq?.statusLabel ?? 'Unknown'}`,
         `Pending tasks: ${waitingCount}`,
         AI_RESUME_MESSAGE,
-        'All non-AI Forkfast functions continue normally.',
+        'All non-AI My Restaurant functions continue normally.',
       ].join('\n')
     : null
 

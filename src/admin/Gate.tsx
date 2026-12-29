@@ -46,7 +46,7 @@ export function SignInScreen() {
     <Frame>
       <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="bg-forest px-7 py-8 text-white">
-          <p className="text-[12px] font-semibold tracking-[0.14em] text-sun uppercase">Forkfast</p>
+          <p className="text-[12px] font-semibold tracking-[0.14em] text-sun uppercase">My Restaurant</p>
           <h1 className="mt-2 text-2xl font-semibold">AI Sales Centre</h1>
           <p className="mt-2 max-w-sm text-[14px] leading-relaxed text-white/70">Internal sales platform for restaurant websites. Administrator access only.</p>
         </div>

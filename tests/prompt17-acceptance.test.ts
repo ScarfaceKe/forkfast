@@ -181,7 +181,7 @@ describe('Prompt 17 end-to-end acceptance', () => {
 
     const pricing = await data(await api('/api/public/pricing'), 200)
     expect(pricing.pricing.standardPriceMinor).toBe(500000)
-    expect(pricing.pricing.setupFeeMinor).toBe(300000)
+    expect(pricing.pricing.setupFeeMinor).toBe(500000)
     expect(pricing.pricing.lifetimePriceMinor).toBe(3000000)
     expect(pricing.pricing.maintenanceMonthlyMinor).toBe(0)
 
@@ -196,8 +196,8 @@ describe('Prompt 17 end-to-end acceptance', () => {
     expect(checkout.checkoutRequestId.startsWith('TEST-')).toBe(true)
 
     const purchase = await first<any>(db(), 'SELECT * FROM website_purchases WHERE id = ?', purchaseId)
-    expect(purchase.amount_minor).toBe(800000)
-    expect(purchase.setup_fee_minor).toBe(300000)
+    expect(purchase.amount_minor).toBe(1000000)
+    expect(purchase.setup_fee_minor).toBe(500000)
     expect(purchase.status).toBe('pending_payment')
     // A pending payment does not activate the purchase.
     expect(await first<{ n: number }>(db(), 'SELECT COUNT(*) AS n FROM customers WHERE lower(email) = lower(?)', customerEmail)).toEqual({ n: 0 })
@@ -210,13 +210,13 @@ describe('Prompt 17 end-to-end acceptance', () => {
 
     // Correct callback marks it paid once.
     const ok = await api('/api/internal/mpesa/callback', jsonInit({
-      Body: { stkCallback: { CheckoutRequestID: checkout.checkoutRequestId, ResultCode: 0, CallbackMetadata: { Item: [{ Name: 'Amount', Value: 8000 }, { Name: 'MpesaReceiptNumber', Value: 'RCPT-P17' }] } } },
+      Body: { stkCallback: { CheckoutRequestID: checkout.checkoutRequestId, ResultCode: 0, CallbackMetadata: { Item: [{ Name: 'Amount', Value: 10000 }, { Name: 'MpesaReceiptNumber', Value: 'RCPT-P17' }] } } },
     }))
     expect(ok.status).toBe(200)
     const paid = await first<any>(db(), 'SELECT * FROM website_purchases WHERE id = ?', purchaseId)
     expect(paid.status).toBe('paid')
     expect(paid.mpesa_receipt).toBe('RCPT-P17')
-    expect(JSON.parse(paid.price_snapshot).amountMinor).toBe(800000)
+    expect(JSON.parse(paid.price_snapshot).amountMinor).toBe(1000000)
 
     // Purchase is linked to the lead, preview, customer, themed website, onboarding and monthly subscription.
     const website = await customerRepo.findWebsiteByPurchase(db(), purchaseId)
@@ -314,7 +314,7 @@ describe('Prompt 17 end-to-end acceptance', () => {
     // Connect credentials through the real APIs; keys are encrypted at rest.
     expect((await api('/api/public/megapay/connection', jsonInit({ email: 'rest-a@megapay.example', apiKey: 'pk-restaurant-a', accountLabel: 'Restaurant A' }, 'POST', tokenA))).status).toBe(200)
     expect((await api('/api/public/megapay/connection', jsonInit({ email: 'rest-b@megapay.example', apiKey: 'pk-restaurant-b', accountLabel: 'Restaurant B' }, 'POST', tokenB))).status).toBe(200)
-    expect((await admin('/megapay/connection', jsonInit({ email: 'forkfast@megapay.example', apiKey: 'pk-platform', accountLabel: 'Forkfast' }))).status).toBe(200)
+    expect((await admin('/megapay/connection', jsonInit({ email: 'forkfast@megapay.example', apiKey: 'pk-platform', accountLabel: 'My Restaurant' }))).status).toBe(200)
 
     const conns = await all<any>(db(), 'SELECT tenant_type, tenant_id, megapay_email, encrypted_api_key FROM merchant_payment_connections ORDER BY created_at')
     const a = conns.find((c) => c.tenant_id === websiteA.id)
@@ -509,7 +509,7 @@ describe('Prompt 17 end-to-end acceptance', () => {
     expect(renewedSub.status).toBe('active')
     expect(String(renewedSub.next_billing_date).slice(0, 10) > dueToday).toBe(true)
 
-    // Platform MegaPay account receives the next renewal (Forkfast revenue), not a restaurant key.
+    // Platform MegaPay account receives the next renewal (My Restaurant revenue), not a restaurant key.
     const nextDue = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
     await run(db(), 'UPDATE website_subscriptions SET next_billing_date = ? WHERE id = ?', nextDue, renewedSub.id)
     await runRenewalCycle(db(), new Date())

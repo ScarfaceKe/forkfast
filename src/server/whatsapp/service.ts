@@ -15,7 +15,7 @@ import * as repo from './repository'
 export const WHATSAPP_BODY_MAX = 4_000
 
 export async function previewUrlForLead(env: Env, db: D1Database, leadId: string): Promise<string> {
-  const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '') || 'https://forkfast.example'
+  const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '') || 'https://myrestaurant.cc.cd'
   try {
     const approved = await getApprovedPreviewForLead(db, leadId)
     if (approved) return `${origin}/demo/${approved.id}`
@@ -155,7 +155,7 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
   const url = `${conn.service_url.replace(/\/+$/, '')}/send`
   const payload = { messageId, toJid: message.to_jid, text: message.body_text }
   const signature = await sign(secret, JSON.stringify(payload))
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, 'X-Forkfast-Signature': signature }, body: JSON.stringify(payload) })
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, 'X-My-Restaurant-Signature': signature }, body: JSON.stringify(payload) })
   const body = (await response.json().catch(() => null)) as { providerMessageId?: string; error?: string } | null
   if (!response.ok || !body?.providerMessageId) {
     await repo.updateMessageFields(db, messageId, { status: 'failed', error: (body?.error ?? `Service rejected the message (${response.status}).`).slice(0, 500) })
@@ -316,7 +316,7 @@ export async function generateReplyCandidatesWithAi(
     const result = await runAiTask(env, db, {
       task: 'customer_reply',
       system:
-        'You write short WhatsApp reply candidates for Forkfast, which sells online-ordering websites to food businesses in Kenya. ' +
+        'You write short WhatsApp reply candidates for My Restaurant, which sells online-ordering websites to food businesses in Kenya. ' +
         'Use only the verified business information, real prices and real product details supplied. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +

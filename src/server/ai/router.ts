@@ -1,4 +1,4 @@
-// Central Forkfast AI router. Every external AI call in the application goes
+// Central My Restaurant AI router. Every external AI call in the application goes
 // through `runAiTask`. It selects the primary provider (Gemini) when verified
 // free capacity exists, fails over to Groq automatically, enforces hard free
 // caps, provider concurrency and token reservations before each request,
@@ -152,7 +152,7 @@ export async function refreshProviderModels(
             }
           : {
               status: 'unsupported_model',
-              status_reason: `${policyFor(provider).displayName} has no eligible free-tier model available for Forkfast's required tasks.`,
+              status_reason: `${policyFor(provider).displayName} has no eligible free-tier model available for My Restaurant's required tasks.`,
             }),
       })
     } catch (error) {
@@ -187,16 +187,16 @@ function localQuotaBlock(
     const resetIso = nextMonthStartIso(policy.quotaTimezone, now)
     const reason =
       snapshot.requestsThisMonth >= monthlyRequestCap
-        ? `${policy.displayName} reached Forkfast's conservative free monthly request cap (${monthlyRequestCap}). Waiting for the next quota month.`
-        : `${policy.displayName} reached Forkfast's conservative free monthly token cap (${monthlyTokenCap}). Waiting for the next quota month.`
+        ? `${policy.displayName} reached My Restaurant's conservative free monthly request cap (${monthlyRequestCap}). Waiting for the next quota month.`
+        : `${policy.displayName} reached My Restaurant's conservative free monthly token cap (${monthlyTokenCap}). Waiting for the next quota month.`
     return { blocked: true, status: 'daily_quota_exhausted', message: reason, blockedUntil: resetIso, quotaResetAt: resetIso }
   }
   if (snapshot.requestsToday >= policy.dailyRequestCap || snapshot.tokensToday >= policy.dailyTokenCap) {
     const resetIso = nextMidnightIso(policy.quotaTimezone, now)
     const reason =
       snapshot.requestsToday >= policy.dailyRequestCap
-        ? `${policy.displayName} reached Forkfast's conservative free daily request cap (${policy.dailyRequestCap}/${policy.dailyRequestCap}). Waiting for the free quota window to reset.`
-        : `${policy.displayName} reached Forkfast's conservative free daily token cap (${policy.dailyTokenCap}). Waiting for the free quota window to reset.`
+        ? `${policy.displayName} reached My Restaurant's conservative free daily request cap (${policy.dailyRequestCap}/${policy.dailyRequestCap}). Waiting for the free quota window to reset.`
+        : `${policy.displayName} reached My Restaurant's conservative free daily token cap (${policy.dailyTokenCap}). Waiting for the free quota window to reset.`
     return { blocked: true, status: 'daily_quota_exhausted', message: reason, blockedUntil: resetIso, quotaResetAt: resetIso }
   }
   if (snapshot.requestsLastMinute >= policy.perMinuteRequestCap) {
@@ -205,7 +205,7 @@ function localQuotaBlock(
     return {
       blocked: true,
       status: 'rate_limited',
-      message: `${policy.displayName} reached Forkfast's per-minute request cap (${policy.perMinuteRequestCap}/min). Backing off.`,
+      message: `${policy.displayName} reached My Restaurant's per-minute request cap (${policy.perMinuteRequestCap}/min). Backing off.`,
       blockedUntil,
       quotaResetAt: null,
     }
@@ -216,7 +216,7 @@ function localQuotaBlock(
     return {
       blocked: true,
       status: 'rate_limited',
-      message: `${policy.displayName} reached Forkfast's per-minute token cap (${policy.tokensPerMinuteCap}/min). Backing off.`,
+      message: `${policy.displayName} reached My Restaurant's per-minute token cap (${policy.tokensPerMinuteCap}/min). Backing off.`,
       blockedUntil,
       quotaResetAt: null,
     }

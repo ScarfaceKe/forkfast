@@ -28,7 +28,7 @@ emailWebhookRoutes.post('/', async (c) => {
     const genericOk = await verifyGenericSignature(
       c.env,
       raw,
-      c.req.header('x-forkfast-signature') ?? c.req.header('x-webhook-signature') ?? '',
+      c.req.header('x-my-restaurant-signature') ?? c.req.header('x-forkfast-signature') ?? c.req.header('x-webhook-signature') ?? '',
     )
     if (!svixOk && !genericOk) {
       return jsonError(401, 'invalid_signature', 'The webhook signature could not be verified.')

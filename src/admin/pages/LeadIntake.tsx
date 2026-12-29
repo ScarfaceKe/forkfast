@@ -9,7 +9,7 @@ export function ScreenshotIntakePage({ canWrite }: { canWrite: boolean }) {
     <div className="space-y-5">
       <PageHeader
         title="Screenshot lead intake"
-        description="Upload one or many screenshots from TikTok, Instagram, Facebook, Google Maps, websites or directories. Forkfast stores each original, reads it with vision, creates one independent lead per phone number, inspects any website and prepares a personalised preview."
+        description="Upload one or many screenshots from TikTok, Instagram, Facebook, Google Maps, websites or directories. My Restaurant stores each original, reads it with vision, creates one independent lead per phone number, inspects any website and prepares a personalised preview."
         actions={
           <Link to="/admin/leads" className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">
             <ArrowLeft className="size-3.5" aria-hidden /> Leads

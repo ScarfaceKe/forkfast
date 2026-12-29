@@ -91,6 +91,6 @@ describe('protected demo content', () => {
   it('keeps the fictional Nairobi KES storefront', () => {
     expect(data).toContain("address: 'Nairobi, Kenya'")
     expect(data).toContain("currency: 'KES'")
-    expect(data).toContain("name: 'Forkfast'")
+    expect(data).toContain("name: 'My Restaurant'")
   })
 })

@@ -7,7 +7,7 @@ import type { WebsiteSnapshot } from '../../shared/research'
 const MAX_BYTES = 400_000
 const TIMEOUT_MS = 8_000
 const MAX_PAGES = 3
-const USER_AGENT = 'ForkfastResearchBot/1.0 (business research; contact the site owner to opt out)'
+const USER_AGENT = 'My RestaurantResearchBot/1.0 (business research; contact the site owner to opt out)'
 
 const textOf = (html: string): string =>
   html

@@ -7,7 +7,7 @@ export const SITE = {
   tagline: 'We build websites for restaurants. Get your own online ordering system.',
   phone: '+254 700 000 000',
   phoneHref: 'tel:+254700000000',
-  email: 'hello@forkfast.example',
+  email: 'hello@myrestaurant.cc.cd',
   address: 'Nairobi, Kenya',
   hours: [
     { days: 'Monday to Thursday', time: '11:00 to 23:00' },
@@ -448,7 +448,7 @@ export const REVIEWS: Review[] = []
 
 export const ABOUT = {
   title: 'Fast food, without the shortcuts',
-  lead: 'Forkfast started as one grill and a delivery bike in Nairobi. We still make every patty, dough and dressing in our own kitchen each morning.',
+  lead: 'My Restaurant started as one grill and a delivery bike in Nairobi. We still make every patty, dough and dressing in our own kitchen each morning.',
   body: [
     'Fast should never mean frozen. Our seven kitchens share one prep line, so a burger, a pizza and a salad can leave the pass together and reach you together.',
     'Riders are paid by the hour, not the drop, so nobody races your dinner through a red light. Packaging is compostable and every order is sealed at the pass.',
@@ -473,7 +473,7 @@ export const FOOTER = {
   blurb: 'My Restaurant builds professional websites with online ordering systems for restaurants and food businesses.',
   columns: [
     { title: 'Order', links: [{ to: '/menu', label: 'Full menu' }, { to: '/offers', label: 'Offers and codes' }, { to: '/orders', label: 'Track an order' }] },
-    { title: 'Forkfast', links: [{ to: '/about', label: 'About us' }, { to: '/reviews', label: 'Reviews' }, { to: '/about#contact', label: 'Contact' }] },
+    { title: 'My Restaurant', links: [{ to: '/about', label: 'About us' }, { to: '/reviews', label: 'Reviews' }, { to: '/about#contact', label: 'Contact' }] },
     { title: 'Build', links: [{ to: '/styleguide', label: 'Style guide' }] },
   ],
   newsletter: { title: 'Deals in your inbox', body: 'One email a week with new dishes and the best codes. Unsubscribe any time.' },

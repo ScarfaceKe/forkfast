@@ -1,4 +1,4 @@
-// Shared types for the central Forkfast AI router and monitoring dashboard.
+// Shared types for the central My Restaurant AI router and monitoring dashboard.
 // No keys or provider payloads are ever included in these DTOs.
 
 export type AiProviderName = 'gemini' | 'groq'

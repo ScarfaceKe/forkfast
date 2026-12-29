@@ -17,7 +17,7 @@ function SidebarContent({ session, onNavigate }: { session: SessionResponse; onN
     <div className="flex h-full flex-col bg-forest text-white">
       <div className="flex items-center justify-between gap-2 px-5 py-5">
         <Link to="/admin" onClick={onNavigate} className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.16em] text-sun uppercase">Forkfast</p>
+          <p className="text-[11px] font-semibold tracking-[0.16em] text-sun uppercase">My Restaurant</p>
           <p className="truncate text-[16px] font-semibold">AI Sales Centre</p>
         </Link>
         <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white/80 uppercase">

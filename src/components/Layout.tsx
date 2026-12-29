@@ -48,7 +48,7 @@ export function Nav() {
         Skip to content
       </a>
       <div className="container-page flex h-[84px] items-center justify-between gap-6">
-        <Link to="/" aria-label="Forkfast home" className="rounded-[10px]">
+        <Link to="/" aria-label="My Restaurant home" className="rounded-[10px]">
           <Logo />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-10 lg:flex">

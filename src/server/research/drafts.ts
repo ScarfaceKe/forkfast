@@ -72,7 +72,7 @@ function valueSentence(input: DraftInput): string {
   return `A simple website could let customers browse ${firstProducts || 'your menu'}, see prices and send an order for delivery or collection.`
 }
 
-const signOff = (lead: LeadDetail): string => `— Forkfast, websites for food businesses${lead.town ? ` in ${lead.town}` : ''}`
+const signOff = (lead: LeadDetail): string => `— My Restaurant, websites for food businesses${lead.town ? ` in ${lead.town}` : ''}`
 
 function permissionFor(lead: LeadDetail, channel: string): { allowed: boolean; note: string } {
   const allowed = permittedChannels(lead).has(channel)
@@ -104,13 +104,13 @@ export function buildDrafts(input: DraftInput): DraftSeed[] {
   drafts.push({
     channel: 'whatsapp',
     channelKey: 'whatsapp',
-    body: `Hello ${name} team,\n\nI am reaching out from Forkfast. ${site}\n\n${value}\n\nWe build online-ordering websites for ${category} businesses${lead.town ? ` around ${lead.town}` : ''}. If it is useful, I can prepare a short demo using your own food photographs — no obligation.\n\nWould that be worth a look?\n\n${signOff(lead)}`,
+    body: `Hello ${name} team,\n\nI am reaching out from My Restaurant. ${site}\n\n${value}\n\nWe build online-ordering websites for ${category} businesses${lead.town ? ` around ${lead.town}` : ''}. If it is useful, I can prepare a short demo using your own food photographs — no obligation.\n\nWould that be worth a look?\n\n${signOff(lead)}`,
   })
 
   drafts.push({
     channel: 'email',
     channelKey: 'email',
-    body: `Subject: A website idea for ${name}\n\nHello ${name} team,\n\nI am writing from Forkfast. ${site}\n\n${value}\n\nWe build online-ordering websites for ${category} businesses${lead.town ? ` in ${lead.town}` : ''}. A typical site includes your menu or product catalogue, photographs, prices where you publish them, delivery or collection options and a simple checkout. For made-to-order items, it can collect the details you need before you quote.\n\nIf you are open to it, I can put together a short, no-obligation demo using your own photographs and menu. Would you like me to send it?\n\nKind regards,\n${signOff(lead)}`,
+    body: `Subject: A website idea for ${name}\n\nHello ${name} team,\n\nI am writing from My Restaurant. ${site}\n\n${value}\n\nWe build online-ordering websites for ${category} businesses${lead.town ? ` in ${lead.town}` : ''}. A typical site includes your menu or product catalogue, photographs, prices where you publish them, delivery or collection options and a simple checkout. For made-to-order items, it can collect the details you need before you quote.\n\nIf you are open to it, I can put together a short, no-obligation demo using your own photographs and menu. Would you like me to send it?\n\nKind regards,\n${signOff(lead)}`,
   })
 
   drafts.push({

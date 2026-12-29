@@ -338,9 +338,9 @@ renderCart();
     : ''
 
   const footerText = isPreview
-    ? `Website preview for ${safeName}. This page follows the Forkfast main site style.`
+    ? `Website preview for ${safeName}. This page follows the My Restaurant main site style.`
     : `© ${new Date().getFullYear()} ${safeName}. All rights reserved.`
-  const footerBrand = isPreview ? 'Forkfast' : safeName
+  const footerBrand = isPreview ? 'My Restaurant' : safeName
 
   const commonScript = `
 const topbar=document.querySelector('.topbar');

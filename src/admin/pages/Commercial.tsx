@@ -46,7 +46,7 @@ export function CommercialPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Commercial performance" description="Real aggregates from platform records. Revenue is Forkfast platform revenue only; restaurant order totals are shown separately." />
+      <PageHeader title="Commercial performance" description="Real aggregates from platform records. Revenue is My Restaurant platform revenue only; restaurant order totals are shown separately." />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-[12px] text-zinc-600">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="ml-2 rounded border border-zinc-300 px-2 py-1 text-[12px]" /></label>
         <label className="text-[12px] text-zinc-600">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="ml-2 rounded border border-zinc-300 px-2 py-1 text-[12px]" /></label>
@@ -108,7 +108,7 @@ export function CommercialPage() {
         </Table>
       </Card>
 
-      <Card title="Restaurant orders by status" description="Restaurant business activity — not Forkfast revenue.">
+      <Card title="Restaurant orders by status" description="Restaurant business activity — not My Restaurant revenue.">
         <Table head={<tr><Th>Status</Th><Th className="text-right">Count</Th><Th className="text-right">Total</Th></tr>}>
           {data.orders.byStatus.map((o: any, i: number) => (
             <tr key={i}>

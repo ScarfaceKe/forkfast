@@ -141,7 +141,7 @@ export async function startSubscriptionPayment(
   }
   const creds = await megapayService.getCredentials(db, secret, 'platform', 'forkfast')
   const conn = await megapayService.getConnection(db, 'platform', 'forkfast')
-  if (!creds || !conn) throw new ApiError(409, 'not_connected', 'Forkfast has not connected its MegaPay account yet. Online renewal payment is unavailable.')
+  if (!creds || !conn) throw new ApiError(409, 'not_connected', 'My Restaurant has not connected its MegaPay account yet. Online renewal payment is unavailable.')
   const customer = await first<any>(db, 'SELECT phone FROM customers WHERE id = ?', invoice.customer_id)
   const msisdn = customer?.phone ? String(customer.phone) : ''
   if (!msisdn) throw new ApiError(422, 'validation_failed', 'Add a phone number to your account before paying.')

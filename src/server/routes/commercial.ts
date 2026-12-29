@@ -198,7 +198,7 @@ export function createAdminCommercialRoutes() {
     const emailMessages = await db.prepare("SELECT direction, COUNT(*) as c FROM email_messages GROUP BY direction").all<{ direction: string; c: number }>()
     const emailConversations = await db.prepare('SELECT COUNT(*) as c FROM email_conversations').first<{ c: number }>()
 
-    // Restaurant orders (business activity, NOT Forkfast revenue)
+    // Restaurant orders (business activity, NOT My Restaurant revenue)
     const oDate = dateSql('created_at')
     const orderSummary = await db.prepare(`SELECT status, COUNT(*) as c, SUM(total_minor) as total FROM restaurant_orders WHERE 1=1${oDate.clause} GROUP BY status`).bind(...oDate.params).all<any>()
     const ordersTotal = await db.prepare(`SELECT COUNT(*) as c FROM restaurant_orders WHERE 1=1${oDate.clause}`).bind(...oDate.params).first<{ c: number }>()

@@ -7,7 +7,7 @@ import type { SourceFetchStatus } from '../../shared/intelligence'
 
 const MAX_BYTES = 400_000
 const TIMEOUT_MS = 8_000
-const USER_AGENT = 'ForkfastResearchBot/1.0 (business research; contact the site owner to opt out)'
+const USER_AGENT = 'My RestaurantResearchBot/1.0 (business research; contact the site owner to opt out)'
 const MAX_FETCHES_PER_HOST_PER_MINUTE = 5
 
 export type PublicSourceType = 'official_website' | 'social_media' | 'public_directory' | 'search_result' | 'admin_url' | 'other'

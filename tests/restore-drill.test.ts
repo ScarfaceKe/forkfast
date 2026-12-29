@@ -42,7 +42,7 @@ async function seed() {
      VALUES (?, 'Drill Bites', 'drillbites', 'shawarma', '', '', 'ready_made', '[]', 'none', '', '', '[]', 'CBD', 'Nairobi', '', '', '', '', 'new', 'qualified', 1, '[]', '', 'manual', 0, 0, 50, NULL, 'drill', ?, ?)`).bind(leadId, now, now).run()
   await db.prepare("INSERT INTO lead_attachments (id, lead_id, category, original_filename, content_type, size_bytes, storage_key, sha256, description, uploaded_by, created_at) VALUES (?, ?, 'photos', 'photo.png', 'image/png', ?, ?, ?, 'Drill photo', 'drill', ?)").bind(newId(), leadId, leadBytes.byteLength, assetKey, await sha256Hex(leadBytes), now).run()
   await db.prepare("INSERT INTO customers (id, name, email, phone, status, created_at, updated_at) VALUES (?, 'Drill Customer', 'drill@example.com', '254700000009', 'active', ?, ?)").bind(newId(), now, now).run()
-  await db.prepare("INSERT INTO system_settings (key, value, updated_at) VALUES ('business_name', ?, ?)").bind(JSON.stringify('Drill Bites'), now).run()
+  await db.prepare("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('business_name', ?, ?)").bind(JSON.stringify('Drill Bites'), now).run()
   await db.prepare("INSERT INTO merchant_payment_connections (id, tenant_type, tenant_id, megapay_email, encrypted_api_key, connection_status, verification_status, created_at, updated_at) VALUES (?, 'platform', 'forkfast', 'drill@example.com', 'drill-secret-key', 'connected', 'unverified', ?, ?)").bind(newId(), now, now).run()
   return { leadId }
 }
@@ -94,7 +94,7 @@ describe('restore drill', () => {
 
     // 2. Fresh restore.
     const freshStarted = Date.now()
-    const freshResult = await restoreBackupInto(fresh.env.DB!, fresh.env, { storageKey: run.storage_key! })
+    const freshResult = await restoreBackupInto(fresh.env.DB!, fresh.env, { storageKey: run.storage_key!, confirmReplace: true })
     expect(freshResult.assets).toBe(1)
     record('fresh-restore', { ...freshResult, durationMs: Date.now() - freshStarted })
 
@@ -128,7 +128,7 @@ describe('restore drill', () => {
 
     // 3. Non-empty target: add different data, refuse without confirmation, then confirm.
     const now = nowIso()
-    await occupied.env.DB!.prepare("INSERT INTO system_settings (key, value, updated_at) VALUES ('business_name', ?, ?)").bind(JSON.stringify('Occupied Business'), now).run()
+    await occupied.env.DB!.prepare("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('business_name', ?, ?)").bind(JSON.stringify('Occupied Business'), now).run()
     await occupied.env.DB!.prepare("INSERT INTO audit_log (id, action, outcome, metadata, created_at) VALUES ('existing-audit', 'drill.existing', 'success', '{}', ?)").bind(now).run()
     await occupied.env.DB!.prepare("INSERT INTO customers (id, name, email, phone, status, created_at, updated_at) VALUES (?, 'Old Customer', 'old@example.com', '254700000008', 'active', ?, ?)").bind(newId(), now, now).run()
 

@@ -1189,7 +1189,7 @@ export async function generateEmailReplyCandidatesWithAi(
     const result = await runAiTask(env, db, {
       task: 'customer_reply',
       system:
-        'You write short email reply candidates for Forkfast, which sells online-ordering websites to food businesses in Kenya. ' +
+        'You write short email reply candidates for My Restaurant, which sells online-ordering websites to food businesses in Kenya. ' +
         'Use only verified business information, real prices and real product details. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +

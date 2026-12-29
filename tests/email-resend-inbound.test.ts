@@ -157,7 +157,7 @@ async function seedLeadWithSentMessage() {
     json(
       {
         provider: 'resend',
-        fromName: 'Forkfast Sales',
+        fromName: 'My Restaurant Sales',
         fromEmail: 'sales@forkfast.example',
         replyTo: 'sales@forkfast.example',
         sendingDomain: 'forkfast.example',

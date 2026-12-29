@@ -78,7 +78,7 @@ async function webhook(body: Record<string, unknown>, overrides: Record<string, 
   return emailWebhookRoutes.fetch(
     new Request(`${origin}/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forkfast-Signature': await sign(raw) },
+      headers: { 'Content-Type': 'application/json', 'X-My-Restaurant-Signature': await sign(raw) },
       body: raw,
     }),
     { ...baseEnv(), ...overrides },
@@ -137,7 +137,7 @@ async function settings(patch: Record<string, unknown> = {}, overrides: Record<s
     json(
       {
         provider: 'test',
-        fromName: 'Forkfast Sales',
+        fromName: 'My Restaurant Sales',
         fromEmail: sender,
         replyTo: sender,
         sendingDomain: 'forkfast.example',

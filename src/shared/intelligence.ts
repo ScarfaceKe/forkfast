@@ -1,4 +1,4 @@
-// Shared vocabulary for the Forkfast business intelligence engine. Type-only
+// Shared vocabulary for the My Restaurant business intelligence engine. Type-only
 // plus labels, safe for the Worker and the admin dashboard.
 
 export const QUALIFICATION_STATUSES = [

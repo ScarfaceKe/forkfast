@@ -40,7 +40,7 @@ export async function generatePreview(
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const category = options.category ?? mapLeadCategory(lead.category)
-  // Every category starts on the main Forkfast burger site style. An admin can
+  // Every category starts on the main My Restaurant burger site style. An admin can
   // pick another colour theme, and customers can change it on the preview page.
   const theme: DemoThemeKey = !isLockedTheme(category) && isDemoTheme(options.theme) ? options.theme : DEMO_STYLE_THEME
 

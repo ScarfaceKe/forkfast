@@ -2236,4 +2236,17 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  {
+    version: 30,
+    name: 'whatsapp_auth_state_remote',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS whatsapp_auth_state_updated ON whatsapp_auth_state (updated_at)`,
+    ],
+  },
+
 ]

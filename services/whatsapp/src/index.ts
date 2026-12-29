@@ -15,6 +15,7 @@ const push = async (path: string, body: unknown) => {
 
 manager = new ConnectionManager(
   config,
+  client,
   push,
   async (msg) => { await pushInbound(config, client, msg) },
   async (id, status, ts) => { await client.push('/api/internal/whatsapp/events/status-update', { providerMessageId: id, status, timestamp: ts }) },
@@ -90,9 +91,9 @@ app.listen(port, () => {
   console.log(`whatsapp service listening on ${port}`)
   // Auto-connect on boot when a paired session already exists, so the
   // connection survives service restarts and keeps working.
-  if (manager.hasSession()) {
-    setTimeout(() => {
+  setTimeout(async () => {
+    if (await manager.hasSession()) {
       manager.start().catch((e) => console.error('auto-start failed:', e?.message ?? e))
-    }, 2000)
-  }
+    }
+  }, 2000)
 })

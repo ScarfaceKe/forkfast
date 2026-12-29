@@ -11,3 +11,6 @@ dist
 /*.png
 /tmp-*.mjs
 /freebuff-sites-build/
+secrets.env
+.wa_url
+.wa_secret

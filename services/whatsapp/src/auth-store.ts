@@ -1,8 +1,6 @@
-import Database from 'better-sqlite3'
 import { BufferJSON, initAuthCreds, type AuthenticationCreds, type AuthenticationState, type SignalKeyStore } from '@whiskeysockets/baileys'
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import type { ForkfastClient } from './forkfast-client.js'
 
 function deriveKey(secret: string): Buffer {
   return createHash('sha256').update(secret).digest()
@@ -29,63 +27,71 @@ function decrypt(blob: string, key: Buffer): string {
 
 export interface EncryptedAuthState {
   state: AuthenticationState
-  saveCreds: () => void
-  clear: () => void
+  saveCreds: () => Promise<void>
+  clear: () => Promise<void>
 }
 
-export function useEncryptedSqliteAuthState(dbPath: string, secret: string): EncryptedAuthState {
-  mkdirSync(dirname(dbPath), { recursive: true })
-  const db = new Database(dbPath)
-  db.pragma('journal_mode = WAL')
-  db.exec('CREATE TABLE IF NOT EXISTS auth_keys (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+export async function useRemoteAuthState(client: ForkfastClient, secret: string): Promise<EncryptedAuthState> {
   const key = deriveKey(secret)
+  const cache = new Map<string, any>()
 
-  const readRow = (k: string): string | null => {
-    const row = db.prepare('SELECT value FROM auth_keys WHERE key = ?').get(k) as { value: string } | undefined
-    return row?.value ?? null
-  }
-  const writeRow = (k: string, v: string) => {
-    db.prepare('INSERT INTO auth_keys (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v)
-  }
-  const deleteRow = (k: string) => {
-    db.prepare('DELETE FROM auth_keys WHERE key = ?').run(k)
-  }
-
-  const readData = (k: string): any => {
-    const blob = readRow(k)
-    if (!blob) return null
+  const readData = async (k: string): Promise<any> => {
+    if (cache.has(k)) return cache.get(k)
+    let blob: string | null = null
+    try {
+      const res = await client.get('/api/internal/whatsapp/auth/get', { key: k })
+      blob = (res && typeof res.value === 'string') ? res.value : null
+    } catch {
+      blob = null
+    }
+    if (!blob) {
+      cache.set(k, null)
+      return null
+    }
     try {
       const json = decrypt(blob, key)
-      return JSON.parse(json, BufferJSON.reviver)
+      const val = JSON.parse(json, BufferJSON.reviver)
+      cache.set(k, val)
+      return val
     } catch {
+      cache.set(k, null)
       return null
     }
   }
-  const writeData = (k: string, v: any) => {
+
+  const writeData = async (k: string, v: any): Promise<void> => {
     const json = JSON.stringify(v, BufferJSON.replacer)
-    writeRow(k, encrypt(json, key))
+    const blob = encrypt(json, key)
+    cache.set(k, v)
+    await client.push('/api/internal/whatsapp/auth/set', { key: k, value: blob })
   }
 
-  let creds: AuthenticationCreds = (readData('creds') as AuthenticationCreds | null) ?? initAuthCreds()
+  const deleteData = async (k: string): Promise<void> => {
+    cache.delete(k)
+    cache.set(k, null)
+    await client.push('/api/internal/whatsapp/auth/delete', { key: k })
+  }
 
-  const saveCreds = () => {
-    writeData('creds', creds)
+  let creds: AuthenticationCreds = (await readData('creds') as AuthenticationCreds | null) ?? initAuthCreds()
+
+  const saveCreds = async (): Promise<void> => {
+    await writeData('creds', creds)
   }
 
   const keys: SignalKeyStore = {
-    get: (type, ids) => {
+    get: async (type, ids) => {
       const result: Record<string, any> = {}
       for (const id of ids) {
-        const val = readData(`${type}:${id}`)
+        const val = await readData(`${type}:${id}`)
         if (val != null) result[id] = val
       }
       return result
     },
-    set: (data) => {
+    set: async (data) => {
       for (const [type, entries] of Object.entries(data)) {
         for (const [id, value] of Object.entries(entries as Record<string, any>)) {
-          if (value == null) deleteRow(`${type}:${id}`)
-          else writeData(`${type}:${id}`, value)
+          if (value == null) await deleteData(`${type}:${id}`)
+          else await writeData(`${type}:${id}`, value)
         }
       }
     },
@@ -94,8 +100,9 @@ export function useEncryptedSqliteAuthState(dbPath: string, secret: string): Enc
   return {
     state: { creds, keys },
     saveCreds,
-    clear: () => {
-      db.exec('DELETE FROM auth_keys')
+    clear: async () => {
+      cache.clear()
+      await client.push('/api/internal/whatsapp/auth/clear', {})
     },
   }
 }

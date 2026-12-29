@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { ApiError, handleApiError } from '../http/errors'
 import { jsonOk } from '../http/responses'
-import { requireDb } from '../db/client'
+import { requireDb, first, run } from '../db/client'
 import { updateConnectionFromService, processInbound, updateMessageStatus } from '../whatsapp/service'
 import { nowIso } from '../db/client'
 import type { Env } from '../env'
@@ -79,6 +79,42 @@ whatsappBridgeRoutes.post('/status-update', async (c) => {
   const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
   if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
   await updateMessageStatus(db, String(body.providerMessageId ?? ''), String(body.status ?? 'sent') as any, body.timestamp ? String(body.timestamp) : undefined)
+  return jsonOk({ ok: true })
+})
+
+whatsappBridgeRoutes.post('/auth/get', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+  if (!body || typeof body.key !== 'string' || !body.key) throw new ApiError(400, 'bad_request', 'key is required.')
+  const row = await first<{ value: string }>(db, 'SELECT value FROM whatsapp_auth_state WHERE key = ?', body.key)
+  return jsonOk({ value: row?.value ?? null })
+})
+
+whatsappBridgeRoutes.post('/auth/set', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+  if (!body || typeof body.key !== 'string' || !body.key) throw new ApiError(400, 'bad_request', 'key is required.')
+  if (typeof body.value !== 'string') throw new ApiError(400, 'bad_request', 'value is required.')
+  const now = nowIso()
+  await run(db, 'INSERT INTO whatsapp_auth_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', body.key, body.value, now)
+  return jsonOk({ ok: true })
+})
+
+whatsappBridgeRoutes.post('/auth/delete', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+  if (!body || typeof body.key !== 'string' || !body.key) throw new ApiError(400, 'bad_request', 'key is required.')
+  await run(db, 'DELETE FROM whatsapp_auth_state WHERE key = ?', body.key)
+  return jsonOk({ ok: true })
+})
+
+whatsappBridgeRoutes.post('/auth/clear', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  await run(db, 'DELETE FROM whatsapp_auth_state')
   return jsonOk({ ok: true })
 })
 

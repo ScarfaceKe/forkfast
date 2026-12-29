@@ -4,11 +4,19 @@ export class ForkfastClient {
   constructor(private config: ServiceConfig) {}
 
   async push(path: string, body: unknown): Promise<any> {
+    return this.request('POST', path, body)
+  }
+
+  async get(path: string, body: unknown): Promise<any> {
+    return this.request('POST', path, body)
+  }
+
+  private async request(method: string, path: string, body: unknown): Promise<any> {
     const url = `${this.config.forkfastBaseUrl}${path}`
     const raw = JSON.stringify(body)
     const signature = await hmac(this.config.serviceSecret, raw)
     const res = await fetch(url, {
-      method: 'POST',
+      method,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.config.serviceSecret}`,
@@ -19,7 +27,7 @@ export class ForkfastClient {
     })
     if (!res.ok) {
       const text = await res.text().catch(() => '')
-      throw new Error(`Forkfast push failed (${res.status}): ${text.slice(0, 300)}`)
+      throw new Error(`Forkfast request failed (${res.status}): ${text.slice(0, 300)}`)
     }
     return res.json().catch(() => null)
   }

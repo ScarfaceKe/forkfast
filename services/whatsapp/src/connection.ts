@@ -9,8 +9,9 @@ import {
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
-import { useEncryptedSqliteAuthState } from './auth-store.js'
+import { useRemoteAuthState } from './auth-store.js'
 import type { ServiceConfig } from './config.js'
+import type { ForkfastClient } from './forkfast-client.js'
 
 export interface ConnectionState {
   status: string
@@ -27,7 +28,8 @@ export interface ConnectionState {
 
 export class ConnectionManager {
   private sock: WASocket | null = null
-  private auth: ReturnType<typeof useEncryptedSqliteAuthState> | null = null
+  private auth: Awaited<ReturnType<typeof useRemoteAuthState>> | null = null
+  private client: ForkfastClient
   private config: ServiceConfig
   private logger = pino({ level: 'info' })
   private state: ConnectionState = {
@@ -46,8 +48,9 @@ export class ConnectionManager {
   private onInbound: (msg: WAMessage) => Promise<void>
   private onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>
 
-  constructor(config: ServiceConfig, push: (path: string, body: unknown) => Promise<void>, onInbound: (msg: WAMessage) => Promise<void>, onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>) {
+  constructor(config: ServiceConfig, client: ForkfastClient, push: (path: string, body: unknown) => Promise<void>, onInbound: (msg: WAMessage) => Promise<void>, onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>) {
     this.config = config
+    this.client = client
     this.push = push
     this.onInbound = onInbound
     this.onStatusUpdate = onStatusUpdate
@@ -59,7 +62,7 @@ export class ConnectionManager {
     if (this.sock) return
     this.state.status = 'initialising'
     await this.pushState()
-    this.auth = useEncryptedSqliteAuthState(this.config.authDbPath, this.config.authEncryptionKey)
+    this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
     const { version } = await fetchLatestBaileysVersion()
     this.sock = makeWASocket({
       version,
@@ -69,7 +72,7 @@ export class ConnectionManager {
       browser: ['Forkfast', 'Chrome', '1.0.0'],
     })
 
-    this.sock.ev.on('creds.update', () => this.auth?.saveCreds())
+    this.sock.ev.on('creds.update', () => { this.auth?.saveCreds().catch((e) => this.logger.error(e)) })
 
     this.sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
@@ -108,8 +111,8 @@ export class ConnectionManager {
         const restartRequired = statusCode === DisconnectReason.restartRequired
         if (loggedOut) {
           this.state.status = 'logged_out'
-          this.auth?.clear()
-          this.auth?.saveCreds()
+          this.auth?.clear().catch(() => {})
+          this.auth?.saveCreds().catch(() => {})
           await this.pushState()
           await this.stop()
           return
@@ -178,12 +181,15 @@ export class ConnectionManager {
       try { await this.sock.logout() } catch {}
       this.sock = null
     }
-    this.auth?.clear()
+    await this.auth?.clear().catch(() => {})
     this.state = { status: 'not_connected', phoneNumber: null, displayName: null, qrCode: null, qrExpiresAt: null, pairingCode: null, pairingCodeExpiresAt: null, reconnectAttempts: 0, lastError: null, lastConnectedAt: null }
     await this.pushState()
   }
 
-  hasSession(): boolean {
+  async hasSession(): Promise<boolean> {
+    if (!this.auth) {
+      try { this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey) } catch { return false }
+    }
     try { return Boolean(this.auth?.state?.creds?.registered) } catch { return false }
   }
 

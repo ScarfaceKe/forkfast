@@ -78,7 +78,7 @@ These are external blockers, not code defects:
 
 ## C. Payments
 
-### Forkfast platform payment readiness
+### My Restaurant platform payment readiness
 
 - Status: test mode only.
 - Evidence: `tests/purchase.test.ts`, `tests/prompt17-acceptance.test.ts`.
@@ -162,7 +162,7 @@ These are external blockers, not code defects:
 ## F. Outstanding launch blockers
 
 1. No live administrator password is configured in this environment.
-2. No live MegaPay credentials are configured for the Forkfast platform.
+2. No live MegaPay credentials are configured for the My Restaurant platform.
 3. No live MegaPay credentials are configured for test restaurants.
 4. Live email is not configured: no provider account, API key, domain or DNS records.
 5. Live WhatsApp is not configured: no Baileys service or service secret.

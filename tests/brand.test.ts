@@ -29,6 +29,9 @@ describe('brand consistency', () => {
 
   it('uses My Restaurant as the platform name in SITE config', async () => {
     const mod = await import('../src/data')
+    const brand = await import('../src/shared/brand')
+    expect(brand.BRAND.name).toBe('My Restaurant')
+    expect(brand.BRAND.domain).toBe('https://myrestaurant.cc.cd')
     expect((mod as any).SITE.name).toBe('My Restaurant')
   })
 })

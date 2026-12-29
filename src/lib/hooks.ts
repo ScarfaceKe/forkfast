@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 
+import { BRAND } from '../shared/brand'
+
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
 
 export function useDocumentTitle(title: string) {
   useEffect(() => {
-    document.title = title ? `${title} | My Restaurant` : 'My Restaurant: professional websites for food businesses'
+    document.title = title ? `${title} | ${BRAND.name}` : BRAND.title
   }, [title])
 }
 

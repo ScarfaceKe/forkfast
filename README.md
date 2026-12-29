@@ -1,6 +1,6 @@
 # Food ordering
 
-Forkfast: a fast-food ordering site. The home page opens on a deep green hero
+My Restaurant: a fast-food ordering site. The home page opens on a deep green hero
 with a floating burger, then promo cards, top picks, a category board, flash
 deals with live countdowns, how it works and reviews. Behind it is a working
 ordering flow:

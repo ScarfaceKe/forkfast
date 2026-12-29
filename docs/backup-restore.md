@@ -1,6 +1,6 @@
 # Backup, restore and rollback runbook
 
-This runbook is for operators of the Forkfast sales platform. It covers the
+This runbook is for operators of the My Restaurant sales platform. It covers the
 daily database backup, how long backups are kept, how to restore one safely,
 and how to roll back.
 

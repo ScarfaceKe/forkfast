@@ -2,12 +2,14 @@
 // the menu and promo codes from this file too, so prices are checked on the
 // server against the same numbers the page shows.
 
+import { BRAND } from './shared/brand'
+
 export const SITE = {
-  name: 'My Restaurant',
+  name: BRAND.name,
   tagline: 'We build websites for restaurants. Get your own online ordering system.',
   phone: '+254 700 000 000',
   phoneHref: 'tel:+254700000000',
-  email: 'hello@myrestaurant.cc.cd',
+  email: BRAND.email,
   address: 'Nairobi, Kenya',
   hours: [
     { days: 'Monday to Thursday', time: '11:00 to 23:00' },

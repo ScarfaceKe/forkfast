@@ -7,6 +7,8 @@ import { ApiError } from '../http/errors'
 import type { Env } from '../env'
 import { initiateStkPush } from '../megapay/adapter'
 import * as megapayService from '../megapay/service'
+import * as customization from './customization'
+import { priceSelection, type BuilderGroup, type SelectionSnapshot } from '../../shared/builder'
 
 export interface MenuOption {
   name: string
@@ -25,6 +27,10 @@ export interface MenuItemDto {
   extras: MenuOption[]
   available: boolean
   sortOrder: number
+  builderType: string
+  /** Resolved customisation groups for this product (public menu only). */
+  groups?: BuilderGroup[]
+  builderSimple?: boolean
 }
 
 export interface OrderSettings {
@@ -107,6 +113,7 @@ function mapItem(row: any): MenuItemDto {
     extras: parseJson<MenuOption[]>(row.extras, []),
     available: row.available === 1,
     sortOrder: Number(row.sort_order ?? 0),
+    builderType: row.builder_type ?? 'auto',
   }
 }
 
@@ -260,9 +267,16 @@ export async function ensureMenuSeeded(db: D1Database, websiteId: string): Promi
   }
 }
 
-/** Public menu: available items only, mapped to the display shape the site uses. */
-export async function menuForPublic(db: D1Database, websiteId: string): Promise<MenuItemDto[]> {
-  return listMenuItems(db, websiteId, true)
+/** Public menu: available items only, with resolved customisation groups. */
+export async function menuForPublic(db: D1Database, websiteId: string, category?: string): Promise<MenuItemDto[]> {
+  const items = await listMenuItems(db, websiteId, true)
+  const cat = category ?? (await customization.websiteCategory(db, websiteId))
+  const out: MenuItemDto[] = []
+  for (const item of items) {
+    const bundle = await customization.resolveProductBundle(db, websiteId, item, cat)
+    out.push({ ...item, builderType: bundle.simple ? 'simple' : bundle.builderType, groups: bundle.groups, builderSimple: bundle.simple })
+  }
+  return out
 }
 
 export async function createMenuItem(db: D1Database, websiteId: string, body: Record<string, unknown>): Promise<MenuItemDto> {
@@ -274,8 +288,8 @@ export async function createMenuItem(db: D1Database, websiteId: string, body: Re
   const now = nowIso()
   await run(
     db,
-    `INSERT INTO restaurant_menu_items (id, website_id, name, description, category, price_minor, image_url, variants, extras, available, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO restaurant_menu_items (id, website_id, name, description, category, price_minor, image_url, variants, extras, available, sort_order, builder_type, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, websiteId, name,
     typeof body.description === 'string' ? body.description.trim().slice(0, 1000) || null : null,
     typeof body.category === 'string' ? body.category.trim().slice(0, 80) || null : null,
@@ -285,6 +299,7 @@ export async function createMenuItem(db: D1Database, websiteId: string, body: Re
     JSON.stringify(normaliseOptions(body.extras)),
     body.available === false ? 0 : 1,
     Number.isFinite(Number(body.sortOrder)) ? Math.round(Number(body.sortOrder)) : 0,
+    typeof body.builderType === 'string' ? body.builderType.slice(0, 20) : 'auto',
     now, now,
   )
   return mapItem(await first<any>(db, 'SELECT * FROM restaurant_menu_items WHERE id = ? AND website_id = ?', id, websiteId))
@@ -312,6 +327,7 @@ export async function updateMenuItem(db: D1Database, websiteId: string, itemId: 
   if (body.extras !== undefined) { sets.push('extras = ?'); params.push(JSON.stringify(normaliseOptions(body.extras))) }
   if (body.available !== undefined) { sets.push('available = ?'); params.push(body.available ? 1 : 0) }
   if (body.sortOrder !== undefined && Number.isFinite(Number(body.sortOrder))) { sets.push('sort_order = ?'); params.push(Math.round(Number(body.sortOrder))) }
+  if (typeof body.builderType === 'string' && ['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'cake', 'drink', 'generic'].includes(body.builderType)) { sets.push('builder_type = ?'); params.push(body.builderType) }
   if (!sets.length) return mapItem(existing)
   sets.push('updated_at = ?'); params.push(nowIso(), itemId, websiteId)
   await run(db, `UPDATE restaurant_menu_items SET ${sets.join(', ')} WHERE id = ? AND website_id = ?`, ...params)
@@ -328,6 +344,8 @@ export interface OrderItemInput {
   quantity: number
   variants?: string[]
   extras?: string[]
+  selectedOptions?: string[]
+  fields?: Record<string, string>
 }
 
 export interface CreateOrderInput {
@@ -376,7 +394,8 @@ export async function createOrder(db: D1Database, websiteId: string, input: Crea
 
   const items = await listMenuItems(db, websiteId, false)
   const byId = new Map(items.map((item) => [item.id, item]))
-  const lines: { item: MenuItemDto; quantity: number; variants: MenuOption[]; extras: MenuOption[]; unitMinor: number; lineMinor: number }[] = []
+  const category = await customization.websiteCategory(db, websiteId)
+  const lines: { item: MenuItemDto; quantity: number; variants: MenuOption[]; extras: MenuOption[]; unitMinor: number; lineMinor: number; customizations: SelectionSnapshot[]; builderType: string }[] = []
   let subtotalMinor = 0
   for (const raw of input.items) {
     const item = byId.get(String(raw?.menuItemId ?? ''))
@@ -390,10 +409,17 @@ export async function createOrder(db: D1Database, websiteId: string, input: Crea
     if (variants.length !== new Set(wantedVariants).size) throw new ApiError(422, 'validation_failed', `Unknown option for ${item.name}.`)
     const extras = item.extras.filter((e) => wantedExtras.includes(e.name))
     if (extras.length !== new Set(wantedExtras).size) throw new ApiError(422, 'validation_failed', `Unknown extra for ${item.name}.`)
-    const unitMinor = item.priceMinor + variants.reduce((s, v) => s + v.priceMinor, 0) + extras.reduce((s, e) => s + e.priceMinor, 0)
+    // Authoritative builder validation and price: option ids come from the
+    // browser, but their names and prices are resolved from stored records.
+    const bundle = await customization.resolveProductBundle(db, websiteId, item, category)
+    const selectedIds = Array.isArray(raw.selectedOptions) ? raw.selectedOptions.map(String) : []
+    const fields = raw.fields && typeof raw.fields === 'object' ? raw.fields : {}
+    let builderUnit = priceSelection({ priceMinor: 0, groups: bundle.groups }, selectedIds, fields)
+    if (!builderUnit.ok) throw new ApiError(422, 'validation_failed', builderUnit.error ?? `Invalid customisation for ${item.name}.`)
+    const unitMinor = item.priceMinor + variants.reduce((s, v) => s + v.priceMinor, 0) + extras.reduce((s, e) => s + e.priceMinor, 0) + builderUnit.unitMinor
     const lineMinor = unitMinor * quantity
     subtotalMinor += lineMinor
-    lines.push({ item, quantity, variants, extras, unitMinor, lineMinor })
+    lines.push({ item, quantity, variants, extras, unitMinor, lineMinor, customizations: builderUnit.snapshot, builderType: bundle.simple ? 'simple' : bundle.builderType })
   }
 
   if (settings.minOrderMinor > 0 && subtotalMinor < settings.minOrderMinor) {
@@ -436,8 +462,8 @@ export async function createOrder(db: D1Database, websiteId: string, input: Crea
   for (const line of lines) {
     await run(
       db,
-      `INSERT INTO restaurant_order_items (id, order_id, menu_item_id, name, unit_price_minor, quantity, variants, extras, line_total_minor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      newId(), orderId, line.item.id, line.item.name, line.unitMinor, line.quantity, JSON.stringify(line.variants.map((v) => v.name)), JSON.stringify(line.extras.map((e) => e.name)), line.lineMinor,
+      `INSERT INTO restaurant_order_items (id, order_id, menu_item_id, name, unit_price_minor, quantity, variants, extras, line_total_minor, customizations, builder_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      newId(), orderId, line.item.id, line.item.name, line.unitMinor, line.quantity, JSON.stringify(line.variants.map((v) => v.name)), JSON.stringify(line.extras.map((e) => e.name)), line.lineMinor, JSON.stringify(line.customizations), line.builderType,
     )
   }
   await run(db, 'INSERT INTO restaurant_order_events (id, order_id, status, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -461,6 +487,7 @@ export async function getOrder(db: D1Database, websiteId: string, orderId: strin
     items: items.map((i) => ({
       id: i.id, menuItemId: i.menu_item_id, name: i.name, unitPriceMinor: i.unit_price_minor, quantity: i.quantity,
       variants: parseJson<string[]>(i.variants, []), extras: parseJson<string[]>(i.extras, []), lineTotalMinor: i.line_total_minor,
+      customizations: parseJson<SelectionSnapshot[]>(i.customizations, []), builderType: i.builder_type ?? null,
     })),
     events: events.map((e) => ({ status: e.status, note: e.note, createdAt: e.created_at })),
   }

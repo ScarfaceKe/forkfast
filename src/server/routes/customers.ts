@@ -11,6 +11,7 @@ import { clientAddress, consumeRateLimit } from '../auth/rate-limit'
 import { recordSecurityEvent } from '../ops/monitor'
 import type { Env } from '../env'
 import * as orders from '../orders/service'
+import * as customization from '../orders/customization'
 import * as staffService from '../staff/service'
 import * as renewals from '../commercial/renewals'
 import * as maintenance from '../commercial/maintenance'
@@ -650,6 +651,69 @@ export function createPublicCustomerRoutes() {
     ).run()
     await orders.updateMenuItem(db, website.id, itemId, { imageUrl: url })
     return jsonOk({ id, url })
+  })
+
+  // --- Product customisation builder settings (tenant scoped) ------------
+  routes.get('/websites/:id/customization-groups', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    return jsonOk({ groups: await customization.listCustomizationGroups(db, website.id) })
+  })
+
+  routes.post('/websites/:id/customization-groups', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    return jsonOk({ group: await customization.createCustomizationGroup(db, website.id, body) }, { status: 201 })
+  })
+
+  routes.patch('/websites/:id/customization-groups/:groupId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    return jsonOk({ group: await customization.updateCustomizationGroup(db, website.id, c.req.param('groupId'), body) })
+  })
+
+  routes.delete('/websites/:id/customization-groups/:groupId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await customization.deleteCustomizationGroup(db, website.id, c.req.param('groupId'))
+    return jsonOk({ ok: true })
+  })
+
+  routes.post('/websites/:id/customization-groups/:groupId/options', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    return jsonOk({ option: await customization.createCustomizationOption(db, website.id, c.req.param('groupId'), body) }, { status: 201 })
+  })
+
+  routes.patch('/websites/:id/customization-options/:optionId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    return jsonOk({ option: await customization.updateCustomizationOption(db, website.id, c.req.param('optionId'), body) })
+  })
+
+  routes.delete('/websites/:id/customization-options/:optionId', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    await customization.deleteCustomizationOption(db, website.id, c.req.param('optionId'))
+    return jsonOk({ ok: true })
+  })
+
+  routes.get('/websites/:id/menu/:itemId/builder', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const item = await db.prepare('SELECT id, name, builder_type FROM restaurant_menu_items WHERE id = ? AND website_id = ?').bind(c.req.param('itemId'), website.id).first<any>()
+    if (!item) throw new ApiError(404, 'not_found', 'Menu item not found.')
+    const groupIds = await customization.getProductGroupIds(db, website.id, item.id)
+    const bundle = await customization.resolveProductBundle(db, website.id, item, await customization.websiteCategory(db, website.id))
+    return jsonOk({ builderType: item.builder_type ?? 'auto', groupIds, resolved: bundle })
+  })
+
+  routes.put('/websites/:id/menu/:itemId/builder', async (c) => {
+    const { db, website } = await requireOwnerWebsite(c, c.req.param('id'))
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    const bundle = await customization.setProductGroups(db, website.id, c.req.param('itemId'), body)
+    return jsonOk({ resolved: bundle })
   })
 
   routes.get('/websites/:id/categories', async (c) => {

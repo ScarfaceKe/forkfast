@@ -427,6 +427,8 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
         </div>
       </div>
 
+      <ProductBuilderPanel websiteId={websiteId} token={token} menu={menu} />
+
       <div className="bg-white p-6 rounded-lg shadow">
         <h2 className="text-xl font-semibold mb-3">Categories</h2>
         <div className="flex gap-2 mb-3">
@@ -554,6 +556,136 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
             {r.approvalStatus === 'approved' && r.paymentStatus === 'pending' && <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => payMaint(r.id)}>Pay KSh 500</button>}
           </div>
         ))}
+      </div>
+    </div>
+  )
+}
+
+function ProductBuilderPanel({ websiteId, token, menu }: { websiteId: string; token: string; menu: any[] }) {
+  const base = `/api/public/customers/websites/${websiteId}`
+  const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  const [groups, setGroups] = useState<any[]>([])
+  const [newGroup, setNewGroup] = useState({ name: '', multiple: true, maxSelect: 4, required: false })
+  const [newOption, setNewOption] = useState<Record<string, { name: string; price: string }>>({})
+  const [configs, setConfigs] = useState<Record<string, { builderType: string; groupIds: string[] }>>({})
+  const [message, setMessage] = useState('')
+  const call = async (path: string, init: RequestInit = {}) => {
+    const res = await fetch(base + path, { ...init, headers: { ...auth, ...(init.headers || {}) } })
+    const body: any = await res.json().catch(() => null)
+    if (!res.ok) throw new Error(body?.error?.message || 'Request failed.')
+    return body?.data
+  }
+  const load = async () => {
+    try {
+      const [g, cfgList] = await Promise.all([call('/customization-groups'), Promise.all(menu.map(async (item) => {
+        const data = await call(`/menu/${item.id}/builder`)
+        return [item.id, { builderType: data.builderType || 'auto', groupIds: data.groupIds || [] }] as const
+      }))])
+      setGroups(g.groups || [])
+      setConfigs(Object.fromEntries(cfgList))
+    } catch (e: any) { setMessage(e.message) }
+  }
+  useEffect(() => { load() }, [websiteId, token, menu.length])
+  const addGroup = async () => {
+    try {
+      await call('/customization-groups', { method: 'POST', body: JSON.stringify({
+        name: newGroup.name, multiple: newGroup.multiple, maxSelect: newGroup.maxSelect, required: newGroup.required,
+      }) })
+      setNewGroup({ name: '', multiple: true, maxSelect: 4, required: false }); setMessage('Customisation group saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const removeGroup = async (id: string) => {
+    try { await call(`/customization-groups/${id}`, { method: 'DELETE' }); setMessage('Group removed.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const addOption = async (groupId: string) => {
+    try {
+      const draft = newOption[groupId] || { name: '', price: '' }
+      await call(`/customization-groups/${groupId}/options`, { method: 'POST', body: JSON.stringify({ name: draft.name, priceMinor: Math.round(Number(draft.price || 0) * 100) }) })
+      setNewOption({ ...newOption, [groupId]: { name: '', price: '' } }); setMessage('Option saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const updateOption = async (optionId: string, patch: Record<string, unknown>) => {
+    try { await call(`/customization-options/${optionId}`, { method: 'PATCH', body: JSON.stringify(patch) }); setMessage('Option updated.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const removeOption = async (optionId: string) => {
+    try { await call(`/customization-options/${optionId}`, { method: 'DELETE' }); setMessage('Option removed.'); await load() } catch (e: any) { setMessage(e.message) }
+  }
+  const saveProductBuilder = async (itemId: string) => {
+    try {
+      const cfg = configs[itemId] || { builderType: 'auto', groupIds: [] }
+      await call(`/menu/${itemId}/builder`, { method: 'PUT', body: JSON.stringify({ builderType: cfg.builderType, groupIds: cfg.groupIds }) })
+      setMessage('Product builder saved.'); await load()
+    } catch (e: any) { setMessage(e.message) }
+  }
+  const toggleGroup = (itemId: string, groupId: string) => {
+    const cfg = configs[itemId] || { builderType: 'auto', groupIds: [] }
+    const has = cfg.groupIds.includes(groupId)
+    setConfigs({ ...configs, [itemId]: { ...cfg, groupIds: has ? cfg.groupIds.filter((g) => g !== groupId) : [...cfg.groupIds, groupId] } })
+  }
+  return (
+    <div className="bg-white p-6 rounded-lg shadow">
+      <h2 className="text-xl font-semibold mb-1">Product builder & customisations</h2>
+      <p className="text-sm text-gray-600 mb-3">Create option groups, set prices, then choose which groups each product uses.</p>
+      {message && <p className="text-sm text-blue-700 mb-2">{message}</p>}
+      <div className="grid gap-2 mb-4 max-w-xl">
+        <input className="border p-2 rounded" placeholder="Group name (e.g. Sides, Drinks, Sauces)" value={newGroup.name} onChange={e => setNewGroup({ ...newGroup, name: e.target.value })} />
+        <div className="flex flex-wrap gap-2 items-center text-sm">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={newGroup.multiple} onChange={e => setNewGroup({ ...newGroup, multiple: e.target.checked })} /> Multiple choices</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={newGroup.required} onChange={e => setNewGroup({ ...newGroup, required: e.target.checked })} /> Required</label>
+          <label className="flex items-center gap-1">Max <input className="border p-1 rounded w-16" type="number" min={1} value={newGroup.maxSelect} onChange={e => setNewGroup({ ...newGroup, maxSelect: Number(e.target.value) })} /></label>
+          <button className="bg-green-600 text-white px-3 py-2 rounded" onClick={addGroup}>Add group</button>
+        </div>
+      </div>
+      <div className="grid gap-3 mb-6">
+        {groups.map((g) => (
+          <div key={g.id} className="border rounded p-3">
+            <div className="flex items-center gap-2 mb-2">
+              <strong>{g.name}</strong>
+              <span className="text-xs text-gray-500">{g.multiple ? 'multiple' : 'single'}{g.required ? ' · required' : ''} · max {g.maxSelect}</span>
+              <button className="ml-auto text-xs text-red-600" onClick={() => removeGroup(g.id)}>Delete group</button>
+            </div>
+            <div className="grid gap-1">
+              {(g.options || []).map((o: any) => (
+                <div key={o.id} className="flex flex-wrap items-center gap-2 text-sm border-b pb-1">
+                  <span>{o.name}</span>
+                  <span className="text-gray-600">KSh {(o.priceMinor / 100).toLocaleString()}</span>
+                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => { const p = window.prompt('New option price in KSh', String(o.priceMinor / 100)); if (p !== null) updateOption(o.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
+                  <button className="text-xs border px-2 py-0.5 rounded" onClick={() => updateOption(o.id, { available: !o.available })}>{o.available ? 'Available' : 'Unavailable'}</button>
+                  <button className="text-xs text-red-600" onClick={() => removeOption(o.id)}>Remove</button>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 mt-2">
+              <input className="border p-1 rounded text-sm" placeholder="Option name" value={(newOption[g.id]?.name) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { price: '' }), name: e.target.value } })} />
+              <input className="border p-1 rounded text-sm w-24" placeholder="Price KSh" value={(newOption[g.id]?.price) || ''} onChange={e => setNewOption({ ...newOption, [g.id]: { ...(newOption[g.id] || { name: '' }), price: e.target.value } })} />
+              <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => addOption(g.id)}>Add option</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <h3 className="font-semibold mb-2">Products using the builder</h3>
+      <div className="grid gap-2">
+        {menu.map((item) => {
+          const cfg = configs[item.id] || { builderType: 'auto', groupIds: [] }
+          return (
+            <div key={item.id} className="border rounded p-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <strong>{item.name}</strong>
+                <select className="border p-1 rounded" value={cfg.builderType} onChange={e => setConfigs({ ...configs, [item.id]: { ...cfg, builderType: e.target.value } })}>
+                  {['auto', 'simple', 'plate', 'burger', 'pizza', 'shawarma', 'cake', 'drink', 'generic'].map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <button className="text-xs bg-green-600 text-white px-2 py-1 rounded" onClick={() => saveProductBuilder(item.id)}>Save</button>
+              </div>
+              {cfg.builderType !== 'simple' && groups.length > 0 && (
+                <div className="flex flex-wrap gap-3">
+                  {groups.map((g) => (
+                    <label key={g.id} className="flex items-center gap-1"><input type="checkbox" checked={cfg.groupIds.includes(g.id)} onChange={() => toggleGroup(item.id, g.id)} /> {g.name}</label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )

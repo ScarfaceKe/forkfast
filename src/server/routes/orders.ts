@@ -25,7 +25,7 @@ export function createPublicSiteOrderRoutes() {
     const db = requireDb(c.env)
     const site = await liveSite(db, c.req.param('ref'))
     await ensureMenuSeeded(db, site.websiteId)
-    const [items, settings] = await Promise.all([menuForPublic(db, site.websiteId), getOrderSettings(db, site.websiteId)])
+    const [items, settings] = await Promise.all([menuForPublic(db, site.websiteId, site.category), getOrderSettings(db, site.websiteId)])
     let paymentConnected = false
     try {
       if (c.env.MEGAPAY_ENCRYPTION_KEY) {
@@ -67,6 +67,10 @@ export function createPublicSiteOrderRoutes() {
         quantity: Number(entry?.quantity ?? 0),
         variants: Array.isArray(entry?.variants) ? entry.variants.map(String) : [],
         extras: Array.isArray(entry?.extras) ? entry.extras.map(String) : [],
+        selectedOptions: Array.isArray(entry?.selectedOptions) ? entry.selectedOptions.map(String) : [],
+        fields: entry?.fields && typeof entry.fields === 'object' && !Array.isArray(entry.fields)
+          ? Object.fromEntries(Object.entries(entry.fields).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]))
+          : {},
       })),
     }
     const result = await createOrder(db, site.websiteId, input)

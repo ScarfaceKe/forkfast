@@ -208,7 +208,7 @@ app.get('/demo/:previewId', async (c) => {
 
 async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
   await ensureMenuSeeded(db, site.websiteId)
-  const [menu, settings] = await Promise.all([menuForPublic(db, site.websiteId), getOrderSettings(db, site.websiteId)])
+  const [menu, settings] = await Promise.all([menuForPublic(db, site.websiteId, site.category), getOrderSettings(db, site.websiteId)])
   return renderSitePage({
     mode: 'live',
     businessName: site.businessName,
@@ -222,8 +222,12 @@ async function liveSiteHtml(db: D1Database, site: LiveSite): Promise<string> {
       description: item.description,
       priceMinor: item.priceMinor,
       category: item.category,
+      imageUrl: item.imageUrl,
       variants: item.variants,
       extras: item.extras,
+      builderType: item.builderType,
+      builderSimple: item.builderSimple,
+      groups: item.groups,
     })),
     orderSettings: settings,
   })

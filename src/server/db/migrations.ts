@@ -1912,4 +1912,59 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE whatsapp_connections ADD COLUMN pairing_code_expires_at TEXT`,
     ],
   },
+  {
+    version: 23,
+    name: 'universal_product_builder',
+    statements: [
+      // Reusable customisation groups owned by one restaurant website.
+      // group_type 'select' holds priced options; 'text' and 'date' capture
+      // free-form details (for example a cake inscription or collection date).
+      `CREATE TABLE IF NOT EXISTS restaurant_customization_groups (
+        id TEXT PRIMARY KEY,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        group_type TEXT NOT NULL DEFAULT 'select' CHECK (group_type IN ('select', 'text', 'date')),
+        required INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0, 1)),
+        multiple INTEGER NOT NULL DEFAULT 0 CHECK (multiple IN (0, 1)),
+        min_select INTEGER NOT NULL DEFAULT 0,
+        max_select INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_customization_groups_website ON restaurant_customization_groups (website_id, sort_order, created_at)`,
+
+      `CREATE TABLE IF NOT EXISTS restaurant_customization_options (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL REFERENCES restaurant_customization_groups (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        price_minor INTEGER NOT NULL DEFAULT 0,
+        image_url TEXT,
+        available INTEGER NOT NULL DEFAULT 1 CHECK (available IN (0, 1)),
+        is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_customization_options_group ON restaurant_customization_options (group_id, sort_order, created_at)`,
+
+      // Which customisation groups apply to each menu product, and under which
+      // visual builder (auto resolves from the restaurant category).
+      `CREATE TABLE IF NOT EXISTS restaurant_product_groups (
+        menu_item_id TEXT NOT NULL REFERENCES restaurant_menu_items (id) ON DELETE CASCADE,
+        group_id TEXT NOT NULL REFERENCES restaurant_customization_groups (id) ON DELETE CASCADE,
+        website_id TEXT NOT NULL REFERENCES customer_websites (id) ON DELETE CASCADE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (menu_item_id, group_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS restaurant_product_groups_website ON restaurant_product_groups (website_id, menu_item_id)`,
+
+      `ALTER TABLE restaurant_menu_items ADD COLUMN builder_type TEXT NOT NULL DEFAULT 'auto'`,
+      // Exact customisation snapshot kept with the order line at purchase time.
+      `ALTER TABLE restaurant_order_items ADD COLUMN customizations TEXT NOT NULL DEFAULT '[]'`,
+      `ALTER TABLE restaurant_order_items ADD COLUMN builder_type TEXT`,
+    ],
+  },
 ]

@@ -6,7 +6,8 @@ import { ApiError, handleApiError } from '../http/errors'
 import * as purchaseService from '../purchase/service'
 import * as repo from '../purchase/repository'
 import * as demoRepo from '../demo/repository'
-import { DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme } from '../../shared/demo'
+import { DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct, isLockedTheme } from '../../shared/demo'
+import { buildPreviewMenu, priceSelection } from '../../shared/builder'
 import type { Env } from '../env'
 
 export function createPurchaseRoutes() {
@@ -77,6 +78,48 @@ export function createPublicPurchaseRoutes() {
     await demoRepo.updatePreview(db, previewId, { theme: themeKey })
     await repo.recordEvent(db, previewId, 'theme_selected', themeKey, {}, c.req.header('cf-connecting-ip') ?? null, c.req.header('user-agent') ?? null)
     return jsonOk({ ok: true, themeKey })
+  })
+  routes.post('/demo/:previewId/demo-order', async (c) => {
+    // Preview-only demonstration checkout. It validates selections and prices
+    // them with the same engine as a live order, but never writes an order,
+    // never contacts MegaPay and never takes payment.
+    const db = requireDb(c.env)
+    const previewId = c.req.param('previewId')
+    const preview = await demoRepo.getPreview(db, previewId)
+    if (!preview) throw new ApiError(404, 'not_found', 'Preview not found.')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+    let content: any = {}
+    try { content = typeof preview.content === 'string' ? JSON.parse(preview.content) : (preview.content ?? {}) } catch { content = {} }
+    const products = Array.isArray(content.products) ? content.products : []
+    const menu = buildPreviewMenu(preview.category, products, demoPhotoForProduct)
+    const byId = new Map(menu.map((item) => [item.id, item]))
+    const rawItems = Array.isArray(body.items) ? body.items : []
+    if (!rawItems.length) throw new ApiError(422, 'validation_failed', 'Your preview cart is empty.')
+    let subtotalMinor = 0
+    const lines = []
+    for (const raw of rawItems) {
+      const product = byId.get(String((raw as any)?.menuItemId ?? ''))
+      if (!product) throw new ApiError(422, 'validation_failed', 'One of the preview items does not exist.')
+      const quantity = Number((raw as any)?.quantity ?? 1)
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) throw new ApiError(422, 'validation_failed', 'Quantity must be between 1 and 50.')
+      const selected = Array.isArray((raw as any)?.selectedOptions) ? (raw as any).selectedOptions.map(String) : []
+      const fields = (raw as any)?.fields && typeof (raw as any).fields === 'object' ? (raw as any).fields : {}
+      const priced = priceSelection({ priceMinor: product.priceMinor, groups: product.groups }, selected, fields)
+      if (!priced.ok) throw new ApiError(422, 'validation_failed', priced.error ?? `Invalid customisation for ${product.name}.`)
+      const lineMinor = priced.unitMinor * quantity
+      subtotalMinor += lineMinor
+      lines.push({ productId: product.id, name: product.name, quantity, unitMinor: priced.unitMinor, lineMinor, customizations: priced.snapshot })
+    }
+    return jsonOk({
+      demonstration: true,
+      reference: 'DEMO-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+      currency: 'KES',
+      items: lines,
+      subtotalMinor,
+      totalMinor: subtotalMinor,
+      message: 'This is a demonstration checkout. No order was placed and no payment was taken.',
+    }, { status: 201 })
   })
   routes.post('/demo/:previewId/events', async (c) => {
     const db = requireDb(c.env)

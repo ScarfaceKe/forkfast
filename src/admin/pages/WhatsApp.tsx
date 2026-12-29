@@ -229,10 +229,10 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
           <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{pairingCode}</div>
         )}
         <div className="flex gap-2 flex-wrap">
-          <button onClick={doConnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Refresh</button>
-          <button onClick={serviceConnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Start connection</button>
-          <button onClick={serviceDisconnect} className="px-3 py-1 border rounded" disabled={serviceBusy}>Disconnect</button>
-          <button onClick={serviceLogout} className="px-3 py-1 border rounded" disabled={serviceBusy}>Logout</button>
+          <button type="button" onClick={doConnect} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Refresh</button>
+          <button type="button" onClick={serviceConnect} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Start connection</button>
+          <button type="button" onClick={serviceDisconnect} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Disconnect</button>
+          <button type="button" onClick={serviceLogout} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Logout</button>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
           <input className="border px-2 py-1" placeholder="Phone number (with country code)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />

@@ -166,6 +166,21 @@ describe('demo preview photos and checkout button', () => {
     expect(cakeHtml).toContain('/images/photos/cake-pops.webp')
   })
 
+  it('gives every shawarma menu item its own matching photo, including mixed shawarma and soda', async () => {
+    const db = context.env.DB!
+    const leadId = await seedLead('shawarma')
+    const preview = await generatePreview(db, 'admin', leadId)
+    const html = await (await call(new Request(`https://forkfast.example/demo/${preview.id}`))).text()
+    expect(html).toContain('/images/photos/chicken-shawarma.webp')
+    expect(html).toContain('/images/photos/beef-shawarma.webp')
+    expect(html).toContain('/images/photos/mixed-shawarma.webp')
+    expect(html).toContain('/images/photos/shawarma-platter.webp')
+    expect(html).toContain('/images/photos/soda.webp')
+    expect(html).toContain('Mixed Shawarma')
+    expect(html).toContain('Shawarma Platter')
+    expect(html).toContain('Soda')
+  })
+
   it('maps mixed-menu product names to photos without keyword matching', async () => {
     const db = context.env.DB!
     const leadId = await seedLead('restaurant')

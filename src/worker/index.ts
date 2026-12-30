@@ -207,7 +207,9 @@ app.get('/demo/:previewId', async (c) => {
   // Old demo previews stored only the sample products of that time. Replace
   // those with the current category menu, while keeping admin-written custom
   // menus.
-  const fromDefaults = stored.length > 0 && stored.length <= defaults.length && stored.every((p) => defaults.some((d) => d.name === p?.name))
+  // Names from older sample menus that were replaced by better items.
+  const LEGACY_GENERATED_NAMES = ['Fries', 'Chicken Shawarma Combo', 'Extra Cheese']
+  const fromDefaults = stored.length > 0 && stored.length <= defaults.length && stored.every((p) => defaults.some((d) => d.name === p?.name) || LEGACY_GENERATED_NAMES.includes(String(p?.name ?? '')))
   const looksGenerated = stored.length === 0 || fromDefaults
   if (looksGenerated && defaults.length) {
     content.products = defaults.map((d) => ({ ...d }))

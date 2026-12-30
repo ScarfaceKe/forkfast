@@ -1043,10 +1043,14 @@ function DraftsTab({ canWrite, onChanged }: { canWrite: boolean; onChanged: () =
 
 function FollowupsTab({ canWrite, onChanged }: { canWrite: boolean; onChanged: () => void }) {
   const followups = useAdminQuery<{ followups: EmailFollowupDto[] }>('/api/admin/email/followups')
+  const [busy, setBusy] = useState<string | null>(null)
   const act = async (path: string) => {
-    await adminPost(path)
-    followups.reload()
-    onChanged()
+    setBusy(path)
+    try {
+      await adminPost(path)
+      followups.reload()
+      onChanged()
+    } finally { setBusy(null) }
   }
   return (
     <Card padded={false} title="Follow-ups" description="Approval is required by default. Weekdays only, 08:00–18:00 East Africa Time, at least 48 hours apart, maximum three attempts.">
@@ -1081,14 +1085,14 @@ function FollowupsTab({ canWrite, onChanged }: { canWrite: boolean; onChanged: (
               </Td>
               <Td>
                                 {canWrite && followup.status === 'awaiting_approval' && (
-                  <button type="button" className="text-[12.5px] font-semibold text-forest hover:underline" onClick={() => void act(`/api/admin/email/followups/${followup.id}/approve`)}>Approve</button>
+                  <button type="button" className="text-[12.5px] font-semibold text-forest hover:underline inline-flex items-center gap-1" disabled={busy !== null} onClick={() => void act(`/api/admin/email/followups/${followup.id}/approve`)}>{busy === `/api/admin/email/followups/${followup.id}/approve` && <span className="size-3 animate-spin rounded-full border-2 border-forest border-t-transparent" aria-hidden />} Approve</button>
                 )}
                 {canWrite && followup.status === 'scheduled' && (
-                  <button type="button" className="ml-3 text-[12.5px] font-semibold text-forest hover:underline" onClick={() => void act(`/api/admin/email/followups/${followup.id}/pause`)}>Pause</button>
+                  <button type="button" className="ml-3 text-[12.5px] font-semibold text-forest hover:underline inline-flex items-center gap-1" disabled={busy !== null} onClick={() => void act(`/api/admin/email/followups/${followup.id}/pause`)}>{busy === `/api/admin/email/followups/${followup.id}/pause` && <span className="size-3 animate-spin rounded-full border-2 border-forest border-t-transparent" aria-hidden />} Pause</button>
                 )}
                 {canWrite && ['awaiting_approval', 'scheduled', 'paused'].includes(followup.status) && (
-                  <button type="button" className="ml-3 text-[12.5px] font-semibold text-red-700 hover:underline" onClick={() => void act(`/api/admin/email/followups/${followup.id}/cancel`)}>
-                    Cancel
+                  <button type="button" className="ml-3 text-[12.5px] font-semibold text-red-700 hover:underline inline-flex items-center gap-1" disabled={busy !== null} onClick={() => void act(`/api/admin/email/followups/${followup.id}/cancel`)}>
+                    {busy === `/api/admin/email/followups/${followup.id}/cancel` && <span className="size-3 animate-spin rounded-full border-2 border-red-400 border-t-transparent" aria-hidden />} Cancel
                   </button>
                 )}
               </Td>

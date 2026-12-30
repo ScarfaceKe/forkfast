@@ -101,6 +101,7 @@ export function ResearchPage({ canWrite }: { canWrite: boolean }) {
                         disabled={busyLead === candidate.id}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-forest px-3 text-[12.5px] font-semibold text-white hover:bg-forest-2 disabled:opacity-50"
                       >
+                        {busyLead === candidate.id && <span className="size-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
                         <FlaskConical className="size-3.5" aria-hidden />
                         {busyLead === candidate.id ? 'Starting…' : 'Start research'}
                       </button>

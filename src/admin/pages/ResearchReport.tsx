@@ -142,6 +142,7 @@ function Findings({
                           onClick={() => onReview(finding, 'accepted', corrections[finding.id]?.trim() || undefined)}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-300 px-2.5 text-[12px] font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
                         >
+                          {busy === finding.id && <span className="size-3.5 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent" aria-hidden />}
                           <CheckCircle2 className="size-3.5" aria-hidden /> Accept
                         </button>
                         <button
@@ -150,6 +151,7 @@ function Findings({
                           onClick={() => onReview(finding, 'rejected', corrections[finding.id]?.trim() || undefined)}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-300 px-2.5 text-[12px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                         >
+                          {busy === finding.id && <span className="size-3.5 animate-spin rounded-full border-2 border-red-400 border-t-transparent" aria-hidden />}
                           <XCircle className="size-3.5" aria-hidden /> Reject
                         </button>
                       </div>

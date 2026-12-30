@@ -166,6 +166,27 @@ describe('demo preview photos and checkout button', () => {
     expect(cakeHtml).toContain('/images/photos/cake-pops.webp')
   })
 
+  it('shows a contact section with a WhatsApp button to the business phone', async () => {
+    const db = context.env.DB!
+    const leadId = await seedLead('restaurant')
+    const preview = await generatePreview(db, 'admin', leadId, {
+      content: { businessName: 'Mama Asha Kitchen', contactPhone: '+254712345678', location: 'Nakuru' },
+    })
+    const html = await (await call(new Request(`https://forkfast.example/demo/${preview.id}`))).text()
+    expect(html).toContain('id="contact"')
+    expect(html).toContain('<h2>Contact us</h2>')
+    expect(html).toContain('Chat on WhatsApp')
+    expect(html).toContain('https://wa.me/254712345678?text=')
+    expect(html).toContain(encodeURIComponent('Hello Mama Asha Kitchen, I would like to ask about your menu and place an order.'))
+    expect(html).toContain('+254712345678 · Nakuru')
+    // A demo preview with no business phone still has a working WhatsApp button.
+    const leadId2 = await seedLead('pizza')
+    const fallback = await generatePreview(db, 'admin', leadId2)
+    const fallbackHtml = await (await call(new Request(`https://forkfast.example/demo/${fallback.id}`))).text()
+    expect(fallbackHtml).toContain('id="contact"')
+    expect(fallbackHtml).toContain('https://wa.me/254740413458?text=')
+  })
+
   it('gives every shawarma menu item its own matching photo, including mixed shawarma and soda', async () => {
     const db = context.env.DB!
     const leadId = await seedLead('shawarma')

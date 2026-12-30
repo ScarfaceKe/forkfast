@@ -209,6 +209,16 @@ const RICH_CSS = `
 .stars{color:var(--sun);font-size:15px;letter-spacing:2px}
 .review-card blockquote{margin:0;font-size:15px;line-height:1.6;color:var(--ink)}
 .review-card figcaption{margin-top:auto;font-size:13px;font-weight:600;color:var(--muted)}
+.contact-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:22px 32px;background:var(--card);border-radius:24px;padding:clamp(22px,3vw,36px)}
+.contact-copy{max-width:560px}
+.contact-copy h2{margin:0;font-size:clamp(1.6rem,1.2rem + 1.4vw,2.1rem);line-height:1.15;font-weight:600;letter-spacing:-.02em}
+.contact-copy p{margin:10px 0 0;font-size:16px;line-height:1.6;color:var(--muted)}
+.contact-side{display:grid;gap:10px;justify-items:start}
+.contact-note{margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
+.btn-whatsapp{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;border-radius:999px;background:#1b9e4b;color:#fff;font-weight:600;font-size:16px;padding:0 26px;text-decoration:none;transition:background .15s ease,transform .15s ease,box-shadow .15s ease;white-space:nowrap}
+.btn-whatsapp svg{width:20px;height:20px;flex:none;fill:currentColor}
+.btn-whatsapp:hover{background:#157a39;box-shadow:0 10px 24px -10px rgba(0,0,0,.35)}
+.btn-whatsapp:active{transform:translateY(1px) scale(.98)}
 .footer-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:28px}
 .footer h4{margin:0 0 12px;color:#fff;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .footer-cols a,.footer-cols p{display:block;margin:0 0 8px;color:var(--on-forest-muted);text-decoration:none;font-size:14px;line-height:1.5}
@@ -220,7 +230,7 @@ const RICH_CSS = `
 .purchase-note{margin:0;font-size:14px;line-height:1.6;color:var(--on-forest-muted)}
 @media(max-width:980px){.nav-links{display:none}}
 @media(max-width:900px){.perks{grid-template-columns:repeat(2,minmax(0,1fr))}.offers-grid,.reviews-grid{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:520px){.perks{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr}}
+@media(max-width:520px){.perks{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr}.contact-side{width:100%}.btn-whatsapp{width:100%}}
 `
 const ORDER_CSS = `.order-controls{display:grid;gap:8px;margin-top:12px}.order-controls label{display:grid;gap:4px;font-size:13px}.order-controls select,.order-controls input[type=number]{height:40px;border:1.5px solid var(--line-strong);border-radius:12px;padding:0 10px;font:inherit;font-size:16px;background:#fff}.extra-row{display:inline-flex;align-items:center;gap:6px;margin-right:10px;font-size:13px}.extra-row input{width:auto;height:auto}.order-cart{margin-top:22px;background:var(--card);border-radius:20px;padding:18px}.order-cart h3{margin:0 0 10px;font-size:20px}.order-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}.order-form{display:grid;gap:10px;margin-top:16px}.order-form label{display:grid;gap:4px;font-size:14px;font-weight:500}.order-form select{height:46px;border:1.5px solid var(--line-strong);border-radius:14px;padding:0 12px;font:inherit;background:#fff}.order-remove{border:0;background:transparent;color:var(--leaf);font:inherit;cursor:pointer;text-decoration:underline}`
 
@@ -231,6 +241,15 @@ function phoneHref(phone: string): string {
   if (/^254\d{9}$/.test(cleaned)) return '+' + cleaned
   if (/^0\d{9}$/.test(cleaned)) return '+254' + cleaned.slice(1)
   return cleaned || '#'
+}
+
+/** Digits for a wa.me link. Empty when the phone cannot be used on WhatsApp. */
+function whatsappDigits(phone: string): string {
+  const cleaned = String(phone ?? '').replace(/[^+\d]/g, '')
+  if (/^\+?254\d{9}$/.test(cleaned)) return '254' + cleaned.slice(-9)
+  if (/^0\d{9}$/.test(cleaned)) return '254' + cleaned.slice(1)
+  const digits = cleaned.replace(/\D/g, '')
+  return digits.length >= 9 ? digits : ''
 }
 
 function productListHtml(category: string, products: SiteProduct[]): string {
@@ -263,7 +282,7 @@ export function renderSitePage(options: SitePageOptions): string {
     `<button type="button" class="theme-swatch${item.key === theme.key ? ' active' : ''}" data-theme="${item.key}" aria-pressed="${item.key === theme.key}"><span class="swatch-dots" aria-hidden="true"><i style="background:${item.primary}"></i><i style="background:${item.accent}"></i></span>${escapeHtml(item.label)}</button>`,
   ).join('')
 
-  const headerAction = `<nav class="nav-links" aria-label="Main menu"><a href="#top">Home</a><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a></nav><div class="topbar-actions">` +
+  const headerAction = `<nav class="nav-links" aria-label="Main menu"><a href="#top">Home</a><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a><a href="#contact">Contact</a></nav><div class="topbar-actions">` +
     (isPreview
       ? '<span class="preview-pill">Website preview</span>'
       : '<a class="top-link" href="#order">Order online</a>') +
@@ -282,6 +301,22 @@ export function renderSitePage(options: SitePageOptions): string {
   const categoryLabel = DEMO_CATEGORIES.find((item) => item.key === category)?.label ?? 'restaurant'
   const waMessage = `Hello My Restaurant! I like the ${businessName} website demo. I want a complete website like this for my business. Please share the pricing and next steps.`
   const waHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waMessage)}`
+
+  // Contact section: customers message the business directly on WhatsApp. When a
+  // demo preview has no business phone yet, the message goes to My Restaurant.
+  const businessWhatsApp = whatsappDigits(phone)
+  const contactNumber = businessWhatsApp || WHATSAPP_NUMBER
+  const contactMessage = businessWhatsApp
+    ? `Hello ${businessName}, I would like to ask about your menu and place an order.`
+    : `Hello My Restaurant, I am looking at the ${businessName} website demo and I have a question.`
+  const contactHref = `https://wa.me/${contactNumber}?text=${encodeURIComponent(contactMessage)}`
+  const contactNote = businessWhatsApp
+    ? `${phone} · ${content.location ?? 'Nairobi, Kenya'}`
+    : `${content.location ?? 'Nairobi, Kenya'} · Demo preview`
+  const contactSection = `<section class="section" id="contact"><div class="container">
+<div class="contact-card reveal"><div class="contact-copy"><h2>Contact us</h2><p>Have a question about the menu, prices, delivery or your order? Send us a WhatsApp message and we will reply as soon as we can.</p></div>
+<div class="contact-side"><a class="btn-whatsapp" id="contactWhatsApp" href="${escapeHtml(contactHref)}" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Chat on WhatsApp</a><p class="contact-note">${escapeHtml(contactNote)}</p></div></div>
+</div></section>`
 
   const perksSection = `<section class="section" style="padding-top:26px" aria-label="Why order from us"><div class="container"><div class="perks reveal">
 <div class="perk"><strong>Made fresh to order</strong><span>Every meal is prepared when you order, never sitting under a lamp.</span></div>
@@ -419,7 +454,7 @@ renderCart();
   const footerHtml = `<footer class="footer"><div class="container">
 <div class="footer-grid">
 <div><span class="brand">${LOGO_MARK}<span>${escapeHtml(footerBrand)}</span></span><p class="footer-blurb">${escapeHtml(footerBlurb)}</p></div>
-<div class="footer-cols"><h4>Explore</h4><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a></div>
+<div class="footer-cols"><h4>Explore</h4><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a><a href="#contact">Contact</a></div>
 <div class="footer-cols"><h4>Contact</h4><p>${escapeHtml(displayPhone)}</p><p>${escapeHtml(content.location ?? 'Nairobi, Kenya')}</p></div>
 <div class="footer-cols"><h4>Opening hours</h4><p>Mon–Thu: 11:00–23:00</p><p>Fri–Sat: 11:00–01:00</p><p>Sun: 12:00–22:00</p></div>
 </div>
@@ -511,6 +546,7 @@ ${reviewsSection}
 <div class="about-card reveal"><div class="about-copy"><h2>About ${safeName}</h2><p>${escapeHtml(content.about ?? '')}</p></div>
 <dl class="facts"><div><dt>Location</dt><dd>${escapeHtml(content.location ?? 'Nairobi, Kenya')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(displayPhone)}</dd></div><div><dt>Delivery note</dt><dd>${escapeHtml(content.deliveryNote ?? 'Delivery and collection available.')}</dd></div><div><dt>Opening hours</dt><dd>Mon–Thu 11:00–23:00 · Fri–Sat 11:00–01:00 · Sun 12:00–22:00</dd></div><div><dt>Payments</dt><dd>M-Pesa, card and cash on delivery</dd></div></dl></div>
 </div></section>
+${contactSection}
 ${themeSection}
 ${purchaseSection}
 ${footerHtml}

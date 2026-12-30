@@ -19,6 +19,7 @@ interface Pricing {
 export function PricingPage({ canWrite }: { canWrite: boolean }) {
   const [form, setForm] = useState<Pricing>({ currency: 'KES', standardPriceMinor: 500000, lifetimePriceMinor: 3000000, setupFeeMinor: 500000, maintenanceMonthlyMinor: 0, depositMinor: 0, active: true, paymentMethods: ['mpesa'], version: 1, hostingDisclosure: '', domainDisclosure: '', thirdPartyDisclosure: '' })
   const [msg, setMsg] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     adminGet<{ pricing: any }>('/api/admin/purchase/pricing').then((r) => {
@@ -43,12 +44,13 @@ export function PricingPage({ canWrite }: { canWrite: boolean }) {
   }, [])
 
   async function save() {
+    setSaving(true)
     try {
       await adminPut('/api/admin/purchase/pricing', { ...form, paymentMethods: form.paymentMethods })
       setMsg('Saved.')
     } catch (e) {
       setMsg('Save failed.')
-    }
+    } finally { setSaving(false) }
   }
 
   const fmt = (minor: number) => `KSh ${(minor / 100).toLocaleString('en-KE', { minimumFractionDigits: 2 })}`
@@ -78,7 +80,7 @@ export function PricingPage({ canWrite }: { canWrite: boolean }) {
         <label className="flex flex-col gap-1">Domain disclosure<textarea value={form.domainDisclosure} onChange={(e) => setForm({ ...form, domainDisclosure: e.target.value })} disabled={!canWrite} /></label>
         <label className="flex flex-col gap-1">Third-party disclosure<textarea value={form.thirdPartyDisclosure} onChange={(e) => setForm({ ...form, thirdPartyDisclosure: e.target.value })} disabled={!canWrite} /></label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} disabled={!canWrite} /> Pricing active</label>
-        <button onClick={save} disabled={!canWrite} className="px-4 py-2 bg-black text-white rounded">Save pricing</button>
+        <button onClick={save} disabled={!canWrite || saving} className="px-4 py-2 bg-black text-white rounded inline-flex items-center gap-2">{saving && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />} Save pricing</button>
         {msg && <p>{msg}</p>}
       </div>
     </div>

@@ -6,6 +6,7 @@ export function Customers() {
   const [loading, setLoading] = useState(true)
   const [selectedWebsite, setSelectedWebsite] = useState<any>(null)
   const [detail, setDetail] = useState<any>(null)
+  const [busy, setBusy] = useState<string | null>(null)
 
   useEffect(() => {
     Promise.all([
@@ -18,33 +19,45 @@ export function Customers() {
   }, [])
 
   async function loadDetail(id: string) {
-    const res = await fetch(`/api/admin/customers/websites/${id}`, { credentials: 'include' })
-    const data: any = await res.json()
-    setDetail(data.data)
-    setSelectedWebsite(id)
+    setBusy(`view:${id}`)
+    try {
+      const res = await fetch(`/api/admin/customers/websites/${id}`, { credentials: 'include' })
+      const data: any = await res.json()
+      setDetail(data.data)
+      setSelectedWebsite(id)
+    } finally { setBusy(null) }
   }
 
   async function runQualityCheck(id: string) {
-    await fetch(`/api/admin/customers/websites/${id}/quality-check`, { method: 'POST', credentials: 'include' })
-    await loadDetail(id)
+    setBusy(`qc:${id}`)
+    try {
+      await fetch(`/api/admin/customers/websites/${id}/quality-check`, { method: 'POST', credentials: 'include' })
+      await loadDetail(id)
+    } finally { setBusy(null) }
   }
 
   async function approveLaunch(id: string) {
-    await fetch(`/api/admin/customers/websites/${id}/approve-launch`, { method: 'POST', credentials: 'include' })
-    const res = await fetch('/api/admin/customers/websites', { credentials: 'include' })
-    const data: any = await res.json()
-    setWebsites(data.data?.websites ?? [])
-    setSelectedWebsite(null)
+    setBusy(`launch:${id}`)
+    try {
+      await fetch(`/api/admin/customers/websites/${id}/approve-launch`, { method: 'POST', credentials: 'include' })
+      const res = await fetch('/api/admin/customers/websites', { credentials: 'include' })
+      const data: any = await res.json()
+      setWebsites(data.data?.websites ?? [])
+      setSelectedWebsite(null)
+    } finally { setBusy(null) }
   }
 
   async function verifyDomain(id: string, verified: boolean) {
-    await fetch(`/api/admin/customers/websites/${id}/domain/verify`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ verified }),
-    })
-    await loadDetail(id)
+    setBusy(`domain:${id}:${verified}`)
+    try {
+      await fetch(`/api/admin/customers/websites/${id}/domain/verify`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified }),
+      })
+      await loadDetail(id)
+    } finally { setBusy(null) }
   }
 
   if (loading) return <div className="p-6">Loading...</div>
@@ -88,9 +101,9 @@ export function Customers() {
                 <td className="p-2">{w.status}</td>
                 <td className="p-2">{w.themeKey}</td>
                 <td className="p-2 space-x-1">
-                  <button className="text-blue-600 text-xs" onClick={() => loadDetail(w.id)}>View</button>
+                  <button className="text-blue-600 text-xs inline-flex items-center gap-1" disabled={busy !== null} onClick={() => loadDetail(w.id)}>{busy === `view:${w.id}` && <span className="size-3 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" aria-hidden />} View</button>
                   {w.status === 'awaiting_admin_approval' && (
-                    <button className="text-green-600 text-xs" onClick={() => approveLaunch(w.id)}>Launch</button>
+                    <button className="text-green-600 text-xs inline-flex items-center gap-1" disabled={busy !== null} onClick={() => approveLaunch(w.id)}>{busy === `launch:${w.id}` && <span className="size-3 animate-spin rounded-full border-2 border-green-400 border-t-transparent" aria-hidden />} Launch</button>
                   )}
                 </td>
               </tr>
@@ -120,11 +133,11 @@ export function Customers() {
             </div>
           )}
           <div className="mt-4 space-x-2">
-            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" onClick={() => runQualityCheck(selectedWebsite)}>Run Quality Check</button>
+            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm inline-flex items-center gap-2" disabled={busy !== null} onClick={() => runQualityCheck(selectedWebsite)}>{busy === `qc:${selectedWebsite}` && <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />} Run Quality Check</button>
             {detail.website.customDomain && detail.website.domainStatus === 'pending' && (
               <>
-                <button className="bg-green-600 text-white px-3 py-1 rounded text-sm" onClick={() => verifyDomain(selectedWebsite, true)}>Verify Domain</button>
-                <button className="bg-red-600 text-white px-3 py-1 rounded text-sm" onClick={() => verifyDomain(selectedWebsite, false)}>Mark Domain Failed</button>
+                <button className="bg-green-600 text-white px-3 py-1 rounded text-sm inline-flex items-center gap-2" disabled={busy !== null} onClick={() => verifyDomain(selectedWebsite, true)}>{busy === `domain:${selectedWebsite}:true` && <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />} Verify Domain</button>
+                <button className="bg-red-600 text-white px-3 py-1 rounded text-sm inline-flex items-center gap-2" disabled={busy !== null} onClick={() => verifyDomain(selectedWebsite, false)}>{busy === `domain:${selectedWebsite}:false` && <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />} Mark Domain Failed</button>
               </>
             )}
             <button className="bg-gray-600 text-white px-3 py-1 rounded text-sm" onClick={() => setSelectedWebsite(null)}>Close</button>

@@ -330,7 +330,7 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
           </select>
         </label>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => void save('draft')} disabled={!canWrite || saving}>
+          <Button variant="secondary" onClick={() => void save('draft')} loading={saving} disabled={!canWrite || saving}>
             Save draft
           </Button>
           <Button onClick={() => void save()} loading={saving} disabled={!canWrite}>
@@ -670,7 +670,7 @@ export function LeadFormPage({ canWrite }: { canWrite: boolean }) {
       </Card>
 
       <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <Button variant="secondary" onClick={() => void save('draft')} disabled={!canWrite || saving}>
+        <Button variant="secondary" onClick={() => void save('draft')} loading={saving} disabled={!canWrite || saving}>
           Save draft
         </Button>
         <Button onClick={() => void save()} loading={saving} disabled={!canWrite}>

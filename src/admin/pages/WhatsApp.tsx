@@ -113,6 +113,7 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const [pairingPhone, setPairingPhone] = useState('')
   const [pairingCode, setPairingCode] = useState<string | null>(null)
   const [serviceBusy, setServiceBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [variantStats, setVariantStats] = useState<VariantStat[]>([])
 
   const load = async () => {
@@ -134,9 +135,12 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   useEffect(() => { load() }, [])
 
   const loadDetail = async (id: string) => {
+    setBusy(`detail:${id}`)
     setSelectedId(id)
-    const res = await adminGet<ConversationDetail>(`/api/admin/whatsapp/conversations/${id}`)
-    if (res.ok) setDetail(res.data)
+    try {
+      const res = await adminGet<ConversationDetail>(`/api/admin/whatsapp/conversations/${id}`)
+      if (res.ok) setDetail(res.data)
+    } finally { setBusy(null) }
   }
 
   const doConnect = async () => { await load() }
@@ -179,34 +183,49 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
 
   const togglePauseAll = async () => {
     if (!settings) return
-    await adminPut('/api/admin/whatsapp/automation', { pauseAll: !settings.pauseAll })
-    load()
+    setBusy('pauseAll')
+    try {
+      await adminPut('/api/admin/whatsapp/automation', { pauseAll: !settings.pauseAll })
+      await load()
+    } finally { setBusy(null) }
   }
 
   const markNotInterested = async () => {
     if (!selectedId) return
-    await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/not-interested`, {})
-    loadDetail(selectedId)
-    load()
+    setBusy('notInterested')
+    try {
+      await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/not-interested`, {})
+      await loadDetail(selectedId)
+      await load()
+    } finally { setBusy(null) }
   }
 
   const pauseAuto = async () => {
     if (!selectedId) return
-    await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/pause-automation`, {})
-    loadDetail(selectedId)
+    setBusy('pauseAuto')
+    try {
+      await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/pause-automation`, {})
+      await loadDetail(selectedId)
+    } finally { setBusy(null) }
   }
 
   const resumeAuto = async () => {
     if (!selectedId) return
-    await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/resume-automation`, {})
-    loadDetail(selectedId)
+    setBusy('resumeAuto')
+    try {
+      await adminPost(`/api/admin/whatsapp/conversations/${selectedId}/resume-automation`, {})
+      await loadDetail(selectedId)
+    } finally { setBusy(null) }
   }
 
   const firstContact = async () => {
     if (!leadId || !phone) return
-    await adminPost('/api/admin/whatsapp/first-contact', { leadId, phone })
-    setLeadId(''); setPhone('')
-    load()
+    setBusy('firstContact')
+    try {
+      await adminPost('/api/admin/whatsapp/first-contact', { leadId, phone })
+      setLeadId(''); setPhone('')
+      await load()
+    } finally { setBusy(null) }
   }
 
   return (
@@ -263,8 +282,8 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
         {settings && (
           <div className="space-y-1 text-sm">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={settings.pauseAll} onChange={togglePauseAll} disabled={!canWrite} />
-              Pause all outgoing
+              <input type="checkbox" checked={settings.pauseAll} onChange={togglePauseAll} disabled={!canWrite || busy !== null} />
+              Pause all outgoing {busy === 'pauseAll' && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />}
             </label>
             <p>Auto reply: {settings.autoReplyEnabled ? 'on' : 'off'}</p>
             <p>Auto follow-up: {settings.autoFollowupEnabled ? 'on' : 'off'}</p>
@@ -280,7 +299,7 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
           <div className="flex gap-2 flex-wrap">
             <input className="border px-2 py-1" placeholder="Lead ID" value={leadId} onChange={(e) => setLeadId(e.target.value)} />
             <input className="border px-2 py-1" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <button onClick={firstContact} className="px-3 py-1 border rounded">Send first contact</button>
+            <button onClick={firstContact} disabled={busy !== null || !canWrite} className="px-3 py-1 border rounded inline-flex items-center gap-2">{busy === 'firstContact' && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Send first contact</button>
           </div>
         )}
       </section>
@@ -317,9 +336,9 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
                 <div className="font-medium">{detail.conversation.leadName} ({detail.conversation.phone})</div>
                 <div className="text-xs text-gray-500">Stage: {detail.conversation.stage} · Status: {detail.conversation.status}</div>
                 <div className="flex gap-2">
-                  {canWrite && <button onClick={pauseAuto} className="px-2 py-1 border rounded text-xs">Pause automation</button>}
-                  {canWrite && <button onClick={resumeAuto} className="px-2 py-1 border rounded text-xs">Resume automation</button>}
-                  {canWrite && <button onClick={markNotInterested} className="px-2 py-1 border rounded text-xs">Mark not interested</button>}
+                  {canWrite && <button onClick={pauseAuto} disabled={busy !== null} className="px-2 py-1 border rounded text-xs inline-flex items-center gap-1">{busy === 'pauseAuto' && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Pause automation</button>}
+                  {canWrite && <button onClick={resumeAuto} disabled={busy !== null} className="px-2 py-1 border rounded text-xs inline-flex items-center gap-1">{busy === 'resumeAuto' && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Resume automation</button>}
+                  {canWrite && <button onClick={markNotInterested} disabled={busy !== null} className="px-2 py-1 border rounded text-xs inline-flex items-center gap-1">{busy === 'notInterested' && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Mark not interested</button>}
                 </div>
                 <div className="max-h-60 overflow-auto space-y-1">
                   {detail.conversation.messages?.map((m) => (

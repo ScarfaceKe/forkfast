@@ -72,17 +72,19 @@ export class ConnectionManager {
     // latest one from GitHub at runtime. The network fetch could hang on Render
     // and leave connect/pairing requests loading indefinitely.
     const version: [number, number, number] = [2, 3000, 1058448691]
-    this.sock = makeWASocket({
+    const sock = makeWASocket({
       version,
       auth: { creds: this.auth.state.creds, keys: makeCacheableSignalKeyStore(this.auth.state.keys, this.logger) },
       logger: this.logger,
       printQRInTerminal: false,
       browser: ['Chrome', 'Chrome', '1.0.0'],
     })
+    this.sock = sock
 
-    this.sock.ev.on('creds.update', () => { this.auth?.saveCreds().catch((e) => this.logger.error(e)) })
+    sock.ev.on('creds.update', () => { if (this.sock !== sock) return; this.auth?.saveCreds().catch((e) => this.logger.error(e)) })
 
-    this.sock.ev.on('connection.update', async (update) => {
+    sock.ev.on('connection.update', async (update) => {
+      if (this.sock !== sock) return
       const { connection, lastDisconnect, qr } = update
 
       // Only show QR when not actively pairing via phone number
@@ -156,7 +158,7 @@ export class ConnectionManager {
 
         // Don't auto-reconnect during active pairing attempt
         if (this.pairingInProgress) {
-          this.sock = null
+          if (this.sock === sock) this.sock = null
           this.state.status = 'disconnected'
           this.state.lastError = this.state.lastError ?? 'Disconnected during pairing.'
           await this.pushState()
@@ -167,7 +169,7 @@ export class ConnectionManager {
           this.state.status = 'reconnecting'
           this.state.reconnectAttempts += 1
           await this.pushState()
-          setTimeout(() => { this.sock = null; this.start().catch((e) => this.logger.error(e)) }, 1000)
+          setTimeout(() => { if (this.pairingInProgress) return; if (this.sock !== null && this.sock !== sock) return; this.sock = null; this.start().catch((e) => this.logger.error(e)) }, 1000)
           return
         }
 
@@ -177,11 +179,12 @@ export class ConnectionManager {
         await this.pushState()
         // auto reconnect with backoff
         const delay = Math.min(30_000, 1000 * Math.pow(2, this.state.reconnectAttempts))
-        setTimeout(() => { this.sock = null; this.start().catch((e) => this.logger.error(e)) }, delay)
+        setTimeout(() => { if (this.pairingInProgress) return; if (this.sock !== null && this.sock !== sock) return; this.sock = null; this.start().catch((e) => this.logger.error(e)) }, delay)
       }
     })
 
-    this.sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (this.sock !== sock) return
       if (type !== 'notify' && type !== 'append') return
       for (const m of messages) {
         if (m.key.fromMe) {
@@ -191,7 +194,8 @@ export class ConnectionManager {
       }
     })
 
-    this.sock.ev.on('messages.update', async (updates) => {
+    sock.ev.on('messages.update', async (updates) => {
+      if (this.sock !== sock) return
       for (const u of updates) {
         if (!u.key?.id) continue
         const status = u.update?.status
@@ -203,7 +207,8 @@ export class ConnectionManager {
       }
     })
 
-    this.sock.ev.on('message-receipt.update', async (updates) => {
+    sock.ev.on('message-receipt.update', async (updates) => {
+      if (this.sock !== sock) return
       for (const u of updates) {
         if (u.key?.id) {
           try { await this.onStatusUpdate(u.key.id, 'read', new Date().toISOString()) } catch {}
@@ -265,18 +270,17 @@ export class ConnectionManager {
         try { await this.auth.clear() } catch {}
       }
 
-      // Stop any existing socket
-      if (this.sock) {
-        try { this.sock.end(undefined) } catch {}
-        this.sock = null
+      // Detach and stop any existing socket without letting its async close
+      // handler clobber the new socket we are about to create.
+      const oldSock = this.sock
+      this.sock = null
+      if (oldSock) {
+        try { oldSock.end(undefined) } catch {}
       }
 
-      // Start fresh
-      await this.start()
-
-      // Wait for the socket to be ready (QR code generated = auth-waiting state)
-      // or timeout after 15 seconds
-      await new Promise<void>((resolve) => {
+      // Register readiness resolver before start so a QR event that fires
+      // during start is not missed.
+      const readyPromise = new Promise<void>((resolve) => {
         this.pairingReadyResolve = resolve
         setTimeout(() => {
           if (this.pairingReadyResolve === resolve) {
@@ -285,6 +289,13 @@ export class ConnectionManager {
           }
         }, 15_000)
       })
+
+      // Start fresh
+      await this.start()
+
+      // Wait for the socket to be ready (QR code generated = auth-waiting state)
+      // or timeout after 15 seconds
+      await readyPromise
 
       if (!this.sock) throw new Error('Socket not available after start.')
 

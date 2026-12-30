@@ -490,7 +490,13 @@ export default {
         if (last !== today) {
           const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '')
           if (origin) {
-            const urls = [`${origin}/`]
+            const urls = [
+              `${origin}/`,
+              `${origin}/sitemap.xml`,
+              `${origin}/restaurant-website-kenya/`,
+              `${origin}/restaurant-website-cost-kenya/`,
+              `${origin}/online-ordering-system-kenya/`,
+            ]
             // Fire and forget; do not block the cron tick.
             pingIndexNow(origin, urls).catch(() => {})
             await db.prepare("INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('indexnow_last_ping', ?, ?, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(JSON.stringify({ date: today }), nowIso()).run()

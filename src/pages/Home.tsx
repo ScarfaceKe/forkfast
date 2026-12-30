@@ -276,6 +276,7 @@ export function Home() {
           <li><a href="/restaurant-website-kenya/" className="text-forest underline hover:no-underline">Restaurant website in Kenya</a></li>
           <li><a href="/restaurant-website-cost-kenya/" className="text-forest underline hover:no-underline">Restaurant website cost in Kenya</a></li>
           <li><a href="/online-ordering-system-kenya/" className="text-forest underline hover:no-underline">Online ordering system for restaurants in Kenya</a></li>
+          <li><a href="/blog/" className="text-forest underline hover:no-underline">Blog and guides</a></li>
         </ul>
       </section>
       <WhatsAppEnquiry />

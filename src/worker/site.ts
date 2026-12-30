@@ -623,7 +623,9 @@ wa.addEventListener('click',function(){window.mrPlay&&window.mrPlay('websiteEnqu
     : `<title>${safeName}</title>`
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${tabTitle}<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="${theme.primary}">
+<meta name="description" content="${ogDescription}"><meta name="robots" content="index, follow"><link rel="canonical" href="${escapeHtml(origin || '')}/">
 <meta property="og:title" content="${safeName}"><meta property="og:description" content="${ogDescription}"><meta property="og:image" content="${escapeHtml(ogImage)}"><meta property="og:type" content="website"><meta property="og:url" content="${escapeHtml(origin || '')}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${escapeHtml(ogImage)}">
+<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"Restaurant","name":businessName,"url":origin||undefined,"description":(content.tagline||`Order from ${businessName} online.`),"image":ogImage,"telephone":phone||undefined,"address":{"@type":"PostalAddress","addressLocality":(typeof content.location === 'string' ? content.location : 'Nairobi'),"addressCountry":"KE"},"servesCuisine":category})}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--forest:${palette.forest};--forest-2:${palette.forest2};--leaf:${palette.leaf};--leaf-2:${palette.leaf2};--sun:${palette.sun};--sun-2:${palette.sun2};--lime:${palette.lime};--lime-soft:${palette.limeSoft};--card:#f4f4f1;--card-2:#ebebe6;--line:#e4e5df;--line-strong:#cfd1c8;--ink:#121813;--muted:#535b55;--on-forest-muted:rgba(255,255,255,.78)}

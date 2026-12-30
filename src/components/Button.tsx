@@ -62,12 +62,12 @@ export function Button({
   )
 }
 
-export function ButtonLink({ variant = 'sun', size = 'md', icon, iconRight, force, className, children, ...rest }: Common & LinkProps) {
+export function ButtonLink({ variant = 'sun', size = 'md', icon, iconRight, force, className, children, loading = false, ...rest }: Common & LinkProps & { loading?: boolean }) {
   return (
-    <Link data-force={force} className={buttonClass(variant, size, className)} {...rest}>
-      {icon}
+    <Link data-force={force} className={buttonClass(variant, size, className)} aria-busy={loading || undefined} {...rest}>
+      {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : icon}
       <span>{children}</span>
-      {iconRight}
+      {!loading && iconRight}
     </Link>
   )
 }

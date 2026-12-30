@@ -11,10 +11,14 @@ export function CustomerPortal() {
   const [leadCategory, setLeadCategory] = useState<string | null>(null)
   const [domainInput, setDomainInput] = useState('')
   const [domainMessage, setDomainMessage] = useState('')
+  const [domainBusy, setDomainBusy] = useState(false)
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPhone, setLoginPhone] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [submitBusy, setSubmitBusy] = useState(false)
+  const [approveBusy, setApproveBusy] = useState(false)
+  const [saveBusy, setSaveBusy] = useState(false)
 
   const [otp, setOtp] = useState('')
   const [otpCustomerId, setOtpCustomerId] = useState('')
@@ -113,6 +117,7 @@ export function CustomerPortal() {
       deliveryArrangements, collectionArrangements, paymentPreferences,
     }
     if (Object.keys(customFields).length > 0) payload.customFields = customFields
+    setSaveBusy(true)
     try {
       const res = await fetch(`${API}/websites/${id}/onboarding`, {
         method: 'PUT',
@@ -124,11 +129,14 @@ export function CustomerPortal() {
       await fetchWebsite(id)
     } catch (e: any) {
       setError(e.message)
+    } finally {
+      setSaveBusy(false)
     }
   }
 
   async function submitOnboarding(id: string) {
     if (!token) return
+    setSubmitBusy(true)
     try {
       const res = await fetch(`${API}/websites/${id}/onboarding/submit`, {
         method: 'POST',
@@ -139,12 +147,15 @@ export function CustomerPortal() {
       await fetchWebsite(id)
     } catch (e: any) {
       setError(e.message)
+    } finally {
+      setSubmitBusy(false)
     }
   }
 
   async function requestDomain(id: string) {
     if (!token) return
     setDomainMessage('')
+    setDomainBusy(true)
     try {
       const res = await fetch(`${API}/websites/${id}/domain`, {
         method: 'PUT',
@@ -158,11 +169,14 @@ export function CustomerPortal() {
       await fetchWebsite(id)
     } catch (e: any) {
       setDomainMessage(e.message)
+    } finally {
+      setDomainBusy(false)
     }
   }
 
   async function approveWebsite(id: string) {
     if (!token) return
+    setApproveBusy(true)
     try {
       const res = await fetch(`${API}/websites/${id}/approve`, {
         method: 'POST',
@@ -173,6 +187,8 @@ export function CustomerPortal() {
       await fetchWebsite(id)
     } catch (e: any) {
       setError(e.message)
+    } finally {
+      setApproveBusy(false)
     }
   }
 
@@ -189,7 +205,8 @@ export function CustomerPortal() {
           {otpSent && (
             <input className="w-full border p-2 mb-3 rounded" placeholder="Enter OTP code" value={otp} onChange={e => setOtp(e.target.value)} />
           )}
-          <button className="w-full bg-green-600 text-white p-2 rounded" onClick={login} disabled={loading}>
+          <button className="w-full bg-green-600 text-white p-2 rounded inline-flex items-center justify-center gap-2" onClick={login} disabled={loading} aria-busy={loading || undefined}>
+            {loading && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
             {loading ? 'Processing...' : (otpSent ? 'Verify OTP' : 'Request OTP')}
           </button>
           {otpSent && (
@@ -215,7 +232,10 @@ export function CustomerPortal() {
           <p className="text-sm mb-2">Custom domain: {selectedWebsite.customDomain || 'None'} ({selectedWebsite.domainStatus})</p>
           <div className="flex gap-2">
             <input className="flex-1 border p-2 rounded" placeholder="yourbusiness.co.ke (optional)" value={domainInput} onChange={e => setDomainInput(e.target.value)} />
-            <button className="bg-blue-600 text-white px-3 py-2 rounded" onClick={() => requestDomain(selectedWebsite.id)}>Save</button>
+            <button className="bg-blue-600 text-white px-3 py-2 rounded inline-flex items-center gap-2" onClick={() => requestDomain(selectedWebsite.id)} disabled={domainBusy} aria-busy={domainBusy || undefined}>
+              {domainBusy && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
+              Save
+            </button>
           </div>
           {domainMessage && <p className="text-sm mt-2 text-gray-600">{domainMessage}</p>}
         </div>
@@ -228,14 +248,16 @@ export function CustomerPortal() {
             <div className="w-full bg-gray-200 rounded h-2 mb-4">
               <div className="bg-green-600 h-2 rounded" style={{ width: `${onboarding.completionPercent}%` }} />
             </div>
-            <OnboardingForm onboarding={onboarding} leadCategory={leadCategory} onSave={(data) => saveOnboarding(selectedWebsite.id, data)} />
+            <OnboardingForm onboarding={onboarding} leadCategory={leadCategory} saving={saveBusy} onSave={(data) => saveOnboarding(selectedWebsite.id, data)} />
             {onboarding.status !== 'submitted' && (
-              <button className="mt-4 bg-blue-600 text-white px-4 py-2 rounded" onClick={() => submitOnboarding(selectedWebsite.id)}>
+              <button className="mt-4 bg-blue-600 text-white px-4 py-2 rounded inline-flex items-center gap-2" onClick={() => submitOnboarding(selectedWebsite.id)} disabled={submitBusy} aria-busy={submitBusy || undefined}>
+                {submitBusy && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
                 Submit for Configuration
               </button>
             )}
             {selectedWebsite.status === 'awaiting_customer_approval' && (
-              <button className="mt-4 ml-2 bg-green-600 text-white px-4 py-2 rounded" onClick={() => approveWebsite(selectedWebsite.id)}>
+              <button className="mt-4 ml-2 bg-green-600 text-white px-4 py-2 rounded inline-flex items-center gap-2" onClick={() => approveWebsite(selectedWebsite.id)} disabled={approveBusy} aria-busy={approveBusy || undefined}>
+                {approveBusy && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
                 Approve Website
               </button>
             )}
@@ -559,7 +581,7 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
   )
 }
 
-function OnboardingForm({ onboarding, leadCategory, onSave }: { onboarding: any; leadCategory: string | null; onSave: (data: any) => void }) {
+function OnboardingForm({ onboarding, leadCategory, saving, onSave }: { onboarding: any; leadCategory: string | null; saving?: boolean; onSave: (data: any) => void }) {
   const [form, setForm] = useState({
     businessName: onboarding.businessName || '',
     businessDescription: onboarding.businessDescription || '',
@@ -624,7 +646,8 @@ function OnboardingForm({ onboarding, leadCategory, onSave }: { onboarding: any;
         </div>
       ) : null}
 
-      <button className="bg-green-600 text-white px-4 py-2 rounded" onClick={() => onSave(form)}>
+      <button className="bg-green-600 text-white px-4 py-2 rounded inline-flex items-center gap-2" onClick={() => onSave(form)} disabled={saving} aria-busy={saving || undefined}>
+        {saving && <span className="size-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />}
         Save Progress
       </button>
     </div>

@@ -225,6 +225,7 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
   const [followBody, setFollowBody] = useState('')
   const [message, setMessage] = useState('')
   const [draftResult, setDraftResult] = useState<DraftRow | null>(null)
+  const [busy, setBusy] = useState(false)
   const conversation = detail.data?.conversation
 
   useEffect(() => {
@@ -233,6 +234,7 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
 
   const submitDraft = async () => {
     if (!conversation) return
+    setBusy(true)
     const result = await adminPost<{ message: EmailMessageDto }>('/api/admin/email/messages', {
       leadId: conversation.leadId,
       contactEmail: conversation.contactEmail,
@@ -240,12 +242,13 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
       subject,
       body,
     })
-    if (!result.ok) return setMessage(result.message)
+    if (!result.ok) { setBusy(false); return setMessage(result.message) }
     setMessage('Draft saved. Approve it and queue the send when you are ready.')
     setBody('')
     setDraftResult({ ...result.data.message, leadName: conversation.leadName, leadId: conversation.leadId })
     detail.reload()
     onChanged()
+    setBusy(false)
   }
 
   const submitFollowup = async () => {
@@ -377,7 +380,7 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
                 className="w-full rounded-lg border border-zinc-300 p-2.5 text-[13px]"
               />
               <div className="flex flex-wrap gap-2">
-                <Button loading={false} onClick={() => void submitDraft()} disabled={body.trim().length < 10}>
+                <Button loading={busy} onClick={() => void submitDraft()} disabled={body.trim().length < 10 || busy}>
                   Save reply draft
                 </Button>
                 <Button
@@ -782,6 +785,7 @@ function InboxTab({
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [created, setCreated] = useState<DraftRow | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
   const candidate = candidates.data?.candidates.find((entry) => entry.id === leadId)
 
   return (
@@ -822,29 +826,35 @@ function InboxTab({
             <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={5} placeholder="Write a professional, specific message." className="w-full rounded-lg border border-zinc-300 p-2.5 text-[13px]" />
             <div className="flex flex-wrap gap-2">
               <Button
-                disabled={!leadId || !contactEmail || body.trim().length < 10}
+                disabled={!leadId || !contactEmail || body.trim().length < 10 || busy === 'save'}
+                loading={busy === 'save'}
                 onClick={async () => {
+                  setBusy('save')
                   const result = await adminPost<{ message: EmailMessageDto }>('/api/admin/email/messages', {
                     leadId,
                     contactEmail,
                     subject,
                     body,
                   })
-                  if (!result.ok) return onError(result.message)
+                  if (!result.ok) { setBusy(null); return onError(result.message) }
                   setCreated({ ...result.data.message, leadName: candidate?.businessName ?? '', leadId })
                   onChanged()
+                  setBusy(null)
                 }}
               >
                 Save draft
               </Button>
               <Button
                 variant="ghost"
-                disabled={!leadId || !contactEmail}
+                disabled={!leadId || !contactEmail || busy === 'research'}
+                loading={busy === 'research'}
                 onClick={async () => {
+                  setBusy('research')
                   const result = await adminPost<{ message: EmailMessageDto }>('/api/admin/email/drafts/from-research', { leadId, contactEmail })
-                  if (!result.ok) return onError(result.message)
+                  if (!result.ok) { setBusy(null); return onError(result.message) }
                   setCreated({ ...result.data.message, leadName: candidate?.businessName ?? '', leadId })
                   onChanged()
+                  setBusy(null)
                 }}
               >
                 Prepare from approved research

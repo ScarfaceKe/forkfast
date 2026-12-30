@@ -119,6 +119,7 @@ function WhatWeBuild() {
 }
 
 function ExploreDesigns() {
+  const [loadingKey, setLoadingKey] = useState<string | null>(null)
   const designs = [
     { key: 'burger', name: 'Burger restaurant website', category: 'Burgers', description: 'A bold burger shop website with online ordering and meal customisation.' },
     { key: 'pizza', name: 'Pizza restaurant website', category: 'Pizza', description: 'A pizza website with sizes, toppings and collection or delivery.' },
@@ -144,7 +145,7 @@ function ExploreDesigns() {
               <p className="mt-1 text-[13px] font-medium text-leaf">{d.category}</p>
               <p className="mt-2 text-[14px] text-muted">{d.description}</p>
               <div className="mt-4">
-                <ButtonLink to={`/demo/category/${d.key}`} reloadDocument variant="sun" size="sm" onClick={() => playNavigation()}>View Demo</ButtonLink>
+                <ButtonLink to={`/demo/category/${d.key}`} reloadDocument variant="sun" size="sm" loading={loadingKey === d.key} onClick={() => { setLoadingKey(d.key); playNavigation() }}>View Demo</ButtonLink>
               </div>
             </div>
           </Reveal>

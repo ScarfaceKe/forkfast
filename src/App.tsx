@@ -21,6 +21,10 @@ import { Styleguide } from './pages/Styleguide'
 function ScrollToTop() {
   const { pathname, hash } = useLocation()
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const w = window as unknown as { __navLoadingClear?: () => void }
+      if (typeof w.__navLoadingClear === 'function') w.__navLoadingClear()
+    }
     if (hash) {
       const el = document.getElementById(hash.slice(1))
       if (el) {

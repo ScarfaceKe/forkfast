@@ -445,9 +445,9 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
               <span className="text-sm text-gray-600">KSh {(item.priceMinor / 100).toLocaleString()}</span>
               <span className="text-xs text-gray-500">{item.variants.length} variant(s), {item.extras.length} extra(s)</span>
               <button className="text-xs border px-2 py-1 rounded inline-flex items-center gap-1" disabled={!!busy} onClick={() => updateItem(item.id, { available: !item.available })}>{busy === `update:${item.id}` && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} {item.available ? 'Available' : 'Unavailable'}</button>
-              <button className="text-xs border px-2 py-1 rounded" disabled={!!busy} onClick={() => { const p = window.prompt('New price in KSh', String(item.priceMinor / 100)); if (p) updateItem(item.id, { priceMinor: Math.round(Number(p) * 100) }) }}>Edit price</button>
-              <label className="text-xs border px-2 py-1 rounded cursor-pointer">
-                Upload image
+              <button className="text-xs border px-2 py-1 rounded inline-flex items-center gap-1" disabled={!!busy} onClick={() => { const p = window.prompt('New price in KSh', String(item.priceMinor / 100)); if (p) updateItem(item.id, { priceMinor: Math.round(Number(p) * 100) }) }}>{busy === `update:${item.id}` && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Edit price</button>
+              <label className="text-xs border px-2 py-1 rounded cursor-pointer inline-flex items-center gap-1">
+                {busy === `upload:${item.id}` && <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden />} Upload image
                 <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadImage(item.id, f); e.currentTarget.value = '' }} />
               </label>
               <button className="text-xs text-red-600 inline-flex items-center gap-1" disabled={!!busy} onClick={() => removeItem(item.id)}>{busy === `remove:${item.id}` && <span className="size-3 animate-spin rounded-full border-2 border-red-400 border-t-transparent" aria-hidden />} Delete</button>
@@ -513,7 +513,7 @@ function MerchantPanel({ websiteId, token }: { websiteId: string; token: string 
           <div className="flex flex-wrap gap-2 mb-3">
             <input type="date" className="border p-1 rounded" value={analyticsFrom} onChange={e => setAnalyticsFrom(e.target.value)} />
             <input type="date" className="border p-1 rounded" value={analyticsTo} onChange={e => setAnalyticsTo(e.target.value)} />
-            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" disabled={!!busy} onClick={load}>Apply</button>
+            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm inline-flex items-center gap-2" disabled={!!busy} onClick={() => { setBusy('applyAnalytics'); void load() }}>{busy === 'applyAnalytics' && <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden />} Apply</button>
           </div>
           <p className="text-sm">Orders: {analytics.totalOrders} · Paid: {analytics.paidOrders} · Pending: {analytics.pendingOrders}</p>
           <p className="text-sm">Revenue: KSh {(analytics.revenueMinor / 100).toLocaleString()} · Average order: KSh {(analytics.averageOrderMinor / 100).toLocaleString()}</p>

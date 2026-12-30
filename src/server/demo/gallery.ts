@@ -1,4 +1,4 @@
-import { DEMO_HERO_PHOTOS, DEMO_THEMES, DEMO_STYLE_THEME, type DemoCategoryKey } from '../../shared/demo'
+import { DEMO_HERO_PHOTOS, DEMO_THEMES, recommendedTheme, themeByKey, type DemoCategoryKey } from '../../shared/demo'
 
 export interface DemoGalleryItem {
   category: string
@@ -17,9 +17,9 @@ function escapeHtml(value: string): string {
  * checks it at phone width, so every preview can be reviewed in one place.
  */
 export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
-  const mainTheme = DEMO_THEMES.find((theme) => theme.key === DEMO_STYLE_THEME)!
   const cards = items.map((item, index) => {
     const heroFile = (DEMO_HERO_PHOTOS[item.category as DemoCategoryKey] ?? DEMO_HERO_PHOTOS.restaurant).split('/').pop() ?? ''
+    const theme = themeByKey(recommendedTheme(item.category)) ?? DEMO_THEMES[0]
     const menu = item.menu.join(' · ')
     return `<article class="card" data-category="${escapeHtml(item.category)}">
         <div class="card-head">
@@ -33,13 +33,13 @@ export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
           <span class="ready ok">Preview checks pass</span>
         </div>
         <div class="meta-row">
-          <span class="theme-pill"><i style="background:${mainTheme.primary}"></i><i style="background:${mainTheme.accent}"></i>Main site style</span>
+          <span class="theme-pill"><i style="background:${theme.primary}"></i><i style="background:${theme.accent}"></i>${escapeHtml(theme.label)}</span>
           <span class="pill">Hero: ${escapeHtml(heroFile)}</span>
-          <span class="pill">6 colour themes</span>
+          <span class="pill">${DEMO_THEMES.length} colour themes</span>
           <span class="pill">Scroll motion</span>
           <span class="pill">CTA present</span>
         </div>
-        <div class="menu-line"><strong>Hero picture:</strong> ${escapeHtml(heroFile)} (only style-level change per category)</div>
+        <div class="menu-line"><strong>Default colour:</strong> ${escapeHtml(theme.label)} · <strong>Hero picture:</strong> ${escapeHtml(heroFile)}</div>
         <div class="menu-line"><strong>Menu:</strong> ${escapeHtml(menu)}</div>
         <div class="frame">
           <div class="frame-bar">
@@ -107,17 +107,17 @@ export function renderDemoGalleryPage(items: DemoGalleryItem[]): string {
     <div>
       <span class="eyebrow">My Restaurant · Demo preview gallery</span>
       <h1>All ${items.length} category previews</h1>
-      <p class="lede">Every card below is the real demo page for that category, generated from the live preview code and its shared photo map. All categories use the same My Restaurant main site (burger site) style and effects: deep forest green, sun yellow buttons, the Outfit font, scroll-reveal motion, floating hero picture, hover lifts and sticky header shadow. Only the hero picture changes per category. Customers can pick any of the 6 colour themes on each preview, and the choice is saved to the preview and checkout.</p>
+      <p class="lede">Every card below is the real demo page for that category, generated from the live preview code and its shared photo map. All categories use the same My Restaurant main site (burger site) layout, font and effects: the Outfit font, scroll-reveal motion, floating hero picture, hover lifts and sticky header shadow. Each category has its own colour theme matched to its food: burger keeps the original Deep Green + Golden Yellow, pizza uses tomato red and gold, nyama choma uses charcoal and flame orange, cake studio uses deep rose and soft gold, and so on. Customers can pick any of the ${DEMO_THEMES.length} colour themes on each preview, and the choice is saved to the preview and checkout.</p>
     </div>
     <div class="stats">
       <div class="stat"><strong>${items.length} / ${items.length}</strong><span>categories generated</span></div>
       <div class="stat"><strong>${items.length} / ${items.length}</strong><span>previews pass all checks</span></div>
-      <div class="stat"><strong>6</strong><span>colour themes per preview</span></div>
+      <div class="stat"><strong>${DEMO_THEMES.length}</strong><span>colour themes per preview</span></div>
       <div class="stat"><strong>${items.length}</strong><span>checkout buttons</span></div>
     </div>
   </header>
   <div class="notice">
-    <span><b>Style rule:</b> every category uses the main My Restaurant burger site style, motion and effects; only the hero picture changes. All previews and launched sites share the same phone, tablet, desktop and iMac layout</span>
+    <span><b>Style rule:</b> every category uses the main My Restaurant burger site layout, motion and effects. Each category starts on its own food-matched colour theme, and customers can change it on the preview. All previews and launched sites share the same phone, tablet, desktop and iMac layout</span>
     <span><b>Themes:</b> ${DEMO_THEMES.map((theme) => escapeHtml(theme.label)).join(' · ')}</span>
   </div>
   <main class="grid">

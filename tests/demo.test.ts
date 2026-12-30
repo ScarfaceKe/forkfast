@@ -30,7 +30,7 @@ describe('demo studio', () => {
     const leadId = await seedLead('pizza')
     const preview = await generatePreview(db, 'admin', leadId)
     expect(preview.category).toBe('pizza')
-    expect(preview.theme).toBe('deep-green-gold')
+    expect(preview.theme).toBe('deep-red-gold')
     const content = JSON.parse(preview.content)
     expect(content.products.length).toBeGreaterThan(0)
   })

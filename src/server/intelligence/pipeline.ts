@@ -1,7 +1,7 @@
 // Automatic preview and sales pipeline. Runs inside the research worker after a
 // qualified business profile is saved. It never sends a message: drafts are
 // prepared with permission checks and stay awaiting human approval.
-import { DEMO_CATEGORIES, CATEGORY_PRODUCTS, DEMO_STYLE_THEME, type DemoCategoryKey, type DemoContent, type DemoProduct } from '../../shared/demo'
+import { DEMO_CATEGORIES, CATEGORY_PRODUCTS, recommendedTheme, type DemoCategoryKey, type DemoContent, type DemoProduct } from '../../shared/demo'
 import type { LeadDetail } from '../../shared/leads'
 import type { BusinessProfileDto } from '../../shared/intelligence'
 import { recordAudit } from '../audit/log'
@@ -100,8 +100,8 @@ export async function runAutoPreviewPipeline(
   if (!settings.autoPreviewEnabled) return null
 
   const { category, content } = buildPreviewContent(lead, profile)
-  // Every category preview uses the main My Restaurant burger site style.
-  const theme = DEMO_STYLE_THEME
+  // Each category preview starts on the colour theme that matches its food.
+  const theme = recommendedTheme(category)
 
   const existing = await demoRepo.previewsForLead(db, lead.id)
   const approved = existing.find((preview) => ['approved', 'shared'].includes(preview.status) || preview.purchased_at)

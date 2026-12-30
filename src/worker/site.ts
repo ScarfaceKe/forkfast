@@ -1,4 +1,4 @@
-import { DEMO_CATEGORIES, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct } from '../shared/demo'
+import { DEMO_CATEGORIES, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct, recommendedTheme, themeByKey } from '../shared/demo'
 
 export interface SiteProduct {
   name?: string
@@ -244,7 +244,7 @@ function productListHtml(category: string, products: SiteProduct[]): string {
 export function renderSitePage(options: SitePageOptions): string {
   const { mode, businessName, category, content } = options
   const isPreview = mode === 'preview'
-  const theme = DEMO_THEMES.find((item) => item.key === options.themeKey) ?? DEMO_THEMES.find((item) => item.key === DEMO_STYLE_THEME)!
+  const theme = DEMO_THEMES.find((item) => item.key === options.themeKey) ?? themeByKey(recommendedTheme(category)) ?? DEMO_THEMES.find((item) => item.key === DEMO_STYLE_THEME)!
   const palette = themePalette(theme.primary, theme.accent)
   const heroPhoto = (typeof content.heroImage === 'string' && content.heroImage.trim())
     ? content.heroImage
@@ -307,7 +307,7 @@ export function renderSitePage(options: SitePageOptions): string {
 
   const themeSection = isPreview
     ? `<section class="section theme-section" id="theme"><div class="container">
-<div class="theme-card reveal"><div class="theme-copy"><h2>Choose your website colour</h2><p>Pick a colour theme. The layout, scroll motion, menu and photos stay the same.</p></div><div class="swatches" id="swatches">${swatches}</div></div>
+<div class="theme-card reveal"><div class="theme-copy"><h2>Choose your website colour</h2><p>We picked a colour theme that matches your food. You can change it to any theme you like. The layout, scroll motion, menu and photos stay the same.</p></div><div class="swatches" id="swatches">${swatches}</div></div>
 </div></section>`
     : ''
 

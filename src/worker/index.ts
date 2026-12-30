@@ -4,7 +4,7 @@ import { CATEGORIES, MENU } from '../data'
 import { readConfig } from '../server/config'
 import { newId, nowIso } from '../server/db/client'
 import { generatePreview, approvePreview } from '../server/demo/service'
-import { CATEGORY_PRODUCTS, DEMO_CATEGORIES, DEMO_STORY, type DemoCategoryKey } from '../shared/demo'
+import { CATEGORY_PRODUCTS, DEMO_CATEGORIES, DEMO_STORY, recommendedTheme, type DemoCategoryKey } from '../shared/demo'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -204,14 +204,15 @@ app.get('/demo/:previewId', async (c) => {
   const defaults = CATEGORY_PRODUCTS[category] ?? []
   const story = DEMO_STORY[category]
   const stored = Array.isArray(content.products) ? content.products : []
-  // Old demo previews stored only the first few sample products. Replace those
-  // with the full category menu, while keeping admin-written custom menus.
-  const looksGenerated = stored.length === 0 || (stored.length <= 4 && stored.every((p) => defaults.some((d) => d.name === p?.name)))
+  // Old demo previews stored only the sample products of that time. Replace
+  // those with the current category menu, while keeping admin-written custom
+  // menus. LEGACY_PRODUCT_NAMES lists old sample names that are no longer used.
+  const LEGACY_PRODUCT_NAMES = ['Red Velvet Cake (1kg)']
+  const fromDefaults = stored.length > 0 && stored.length <= defaults.length && stored.every((p) => defaults.some((d) => d.name === p?.name))
+  const fromLegacy = stored.length > 0 && stored.every((p) => defaults.some((d) => d.name === p?.name) || LEGACY_PRODUCT_NAMES.includes(String(p?.name ?? '')))
+  const looksGenerated = stored.length === 0 || fromDefaults || fromLegacy
   if (looksGenerated && defaults.length) {
-    content.products = defaults.map((d) => {
-      const saved = stored.find((p) => p?.name === d.name)
-      return { ...d, ...(saved?.description ? { description: saved.description } : {}) }
-    })
+    content.products = defaults.map((d) => ({ ...d }))
   }
   if (story) {
     if (!content.tagline || /^Order online from /.test(content.tagline)) content.tagline = story.tagline
@@ -238,8 +239,17 @@ app.get('/demo/category/:category', async (c) => {
   if (!db) return c.text('Preview unavailable.', 503)
   const category = c.req.param('category')
   if (!DEMO_CATEGORIES.some((item) => item.key === category)) return c.text('Unknown category.', 404)
-  const existing = await db.prepare('SELECT id FROM demo_previews WHERE category = ? ORDER BY updated_at DESC LIMIT 1').bind(category).first<{ id: string }>()
-  if (existing) return c.redirect(`/demo/${existing.id}`, 302)
+  const existing = await db.prepare('SELECT id, theme FROM demo_previews WHERE category = ? ORDER BY updated_at DESC LIMIT 1').bind(category).first<{ id: string; theme: string }>()
+  if (existing) {
+    // The category demo always opens on the colour theme that matches its food
+    // (burger stays orange-free green + gold). A customer can still pick any
+    // other theme on the preview page and that choice is saved.
+    const wanted = recommendedTheme(category)
+    if (category !== 'burger' && existing.theme !== wanted) {
+      await db.prepare('UPDATE demo_previews SET theme = ? WHERE id = ?').bind(wanted, existing.id).run()
+    }
+    return c.redirect(`/demo/${existing.id}`, 302)
+  }
   const sampleNames: Record<string, string> = {
     burger: "Mama Njeri's Burger House",
     pizza: 'Pizza Roma',

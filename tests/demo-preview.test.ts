@@ -45,7 +45,7 @@ describe('demo preview photos and checkout button', () => {
     expect(html).toContain('--sun:#f7c32e')
     expect(html).toContain("font-family:'Outfit'")
     expect(html).toContain('Choose your website colour')
-    expect((html.match(/class="theme-swatch/g) || []).length).toBe(6)
+    expect((html.match(/class="theme-swatch/g) || []).length).toBe(11)
     expect(html).toContain('IntersectionObserver')
     expect(html).toContain('@keyframes floaty')
     expect(html).toContain('prefers-reduced-motion')
@@ -95,7 +95,8 @@ describe('demo preview photos and checkout button', () => {
     expect(html).toContain('/images/photos/pizza-margherita.webp')
     expect(html).toContain('/images/photos/pizza-pepperoni.webp')
     expect(html).toContain('/images/photos/pizza-board.webp')
-    expect(html).toContain('--forest:#104a2f')
+    expect(html).toContain('--forest:#8b1a1a')
+    expect(html).toContain('--sun:#d4a017')
     expect(html).toContain('Choose your website colour')
     expect(html).toContain('Do you want this website for your business?')
   })
@@ -104,7 +105,7 @@ describe('demo preview photos and checkout button', () => {
     const db = context.env.DB!
     const leadId = await seedLead('fish')
     const preview = await generatePreview(db, 'admin', leadId)
-    expect(preview.theme).toBe('deep-green-gold')
+    expect(preview.theme).toBe('deep-teal-citrus')
     const res = await call(
       new Request(`https://forkfast.example/api/public/demo/${preview.id}/theme`, {
         method: 'POST',
@@ -128,6 +129,39 @@ describe('demo preview photos and checkout button', () => {
       }),
     )
     expect(bad.status).toBe(422)
+  })
+
+  it('gives each category its own colour theme and gives the cake studio nice cake photos', async () => {
+    const db = context.env.DB!
+    const expected: Record<string, string> = {
+      burger: 'deep-green-gold',
+      pizza: 'deep-red-gold',
+      chicken: 'burnt-orange-honey',
+      shawarma: 'plum-saffron',
+      'nyama-choma': 'charcoal-flame',
+      fish: 'deep-teal-citrus',
+      restaurant: 'navy-amber',
+      bakery: 'chocolate-sand',
+      'cake-studio': 'rose-gold',
+      pastry: 'berry-vanilla',
+      cafe: 'mocha-peach',
+    }
+    for (const [category, theme] of Object.entries(expected)) {
+      const leadId = await seedLead(category)
+      const preview = await generatePreview(db, 'admin', leadId)
+      expect(preview.theme, category).toBe(theme)
+    }
+    const cakeLead = await seedLead('cake-studio')
+    const cake = await generatePreview(db, 'admin', cakeLead)
+    const cakeHtml = await (await call(new Request(`https://forkfast.example/demo/${cake.id}`))).text()
+    expect(cakeHtml).toContain('--forest:#8f2d56')
+    expect(cakeHtml).toContain('--sun:#f3cf8e')
+    expect(cakeHtml).toContain('/images/photos/birthday-cake.webp')
+    expect(cakeHtml).toContain('/images/photos/wedding-cake.webp')
+    expect(cakeHtml).toContain('/images/photos/chocolate-cake.webp')
+    expect(cakeHtml).toContain('/images/photos/cupcakes-box.webp')
+    expect(cakeHtml).toContain('/images/photos/cake.webp')
+    expect(cakeHtml).toContain('/images/photos/cake-pops.webp')
   })
 
   it('maps mixed-menu product names to photos without keyword matching', async () => {

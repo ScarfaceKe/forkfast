@@ -1,30 +1,36 @@
 export const DEMO_THEMES = [
   { key: 'deep-green-gold', label: 'Deep Green + Golden Yellow', primary: '#104a2f', accent: '#f7c32e' },
   { key: 'deep-red-gold', label: 'Deep Red + Warm Gold', primary: '#8b1a1a', accent: '#d4a017' },
-  { key: 'navy-amber', label: 'Navy + Amber', primary: '#1e3a5f', accent: '#f59e0b' },
-  { key: 'chocolate-sand', label: 'Chocolate + Sand', primary: '#5a3825', accent: '#d9c2a3' },
+  { key: 'burnt-orange-honey', label: 'Burnt Orange + Honey', primary: '#9a3f0e', accent: '#fbbf24' },
+  { key: 'plum-saffron', label: 'Plum + Saffron', primary: '#4b2142', accent: '#f4b942' },
   { key: 'charcoal-flame', label: 'Charcoal + Flame Orange', primary: '#2b2b2b', accent: '#ff6a00' },
   { key: 'deep-teal-citrus', label: 'Deep Teal + Citrus', primary: '#0f5e5e', accent: '#f5b700' },
+  { key: 'navy-amber', label: 'Navy + Amber', primary: '#1e3a5f', accent: '#f59e0b' },
+  { key: 'chocolate-sand', label: 'Chocolate + Sand', primary: '#5a3825', accent: '#d9c2a3' },
+  { key: 'rose-gold', label: 'Deep Rose + Soft Gold', primary: '#8f2d56', accent: '#f3cf8e' },
+  { key: 'berry-vanilla', label: 'Berry + Vanilla', primary: '#6d2a5a', accent: '#ffd1dc' },
+  { key: 'mocha-peach', label: 'Mocha + Peach', primary: '#46281f', accent: '#fabf8f' },
 ] as const
 export type DemoThemeKey = (typeof DEMO_THEMES)[number]['key']
 
 // Rule: every category preview uses the main My Restaurant burger site layout and
-// motion by default. The category changes the hero picture (and menu content).
-// Customers can still pick any of the colour themes below, and the choice sticks.
+// motion. Each category starts with its own colour theme that matches its food
+// (burger keeps the original Deep Green + Golden Yellow). Customers can still
+// pick any theme on the preview page, and the choice sticks.
 export const DEMO_STYLE_THEME: DemoThemeKey = 'deep-green-gold'
 
 export const DEMO_CATEGORIES = [
   { key: 'burger', label: 'Burger restaurant', recommendedTheme: 'deep-green-gold', lockedTheme: true },
-  { key: 'pizza', label: 'Pizza restaurant', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'chicken', label: 'Chicken / fast food', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'shawarma', label: 'Shawarma', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'nyama-choma', label: 'Nyama choma / BBQ', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'fish', label: 'Fish / seafood', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'restaurant', label: 'Restaurant / takeaway', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'bakery', label: 'Bakery', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'cake-studio', label: 'Cake studio', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'pastry', label: 'Pastry / cupcake / doughnut', recommendedTheme: 'deep-green-gold', lockedTheme: false },
-  { key: 'cafe', label: 'Café / dessert', recommendedTheme: 'deep-green-gold', lockedTheme: false },
+  { key: 'pizza', label: 'Pizza restaurant', recommendedTheme: 'deep-red-gold', lockedTheme: false },
+  { key: 'chicken', label: 'Chicken / fast food', recommendedTheme: 'burnt-orange-honey', lockedTheme: false },
+  { key: 'shawarma', label: 'Shawarma', recommendedTheme: 'plum-saffron', lockedTheme: false },
+  { key: 'nyama-choma', label: 'Nyama choma / BBQ', recommendedTheme: 'charcoal-flame', lockedTheme: false },
+  { key: 'fish', label: 'Fish / seafood', recommendedTheme: 'deep-teal-citrus', lockedTheme: false },
+  { key: 'restaurant', label: 'Restaurant / takeaway', recommendedTheme: 'navy-amber', lockedTheme: false },
+  { key: 'bakery', label: 'Bakery', recommendedTheme: 'chocolate-sand', lockedTheme: false },
+  { key: 'cake-studio', label: 'Cake studio', recommendedTheme: 'rose-gold', lockedTheme: false },
+  { key: 'pastry', label: 'Pastry / cupcake / doughnut', recommendedTheme: 'berry-vanilla', lockedTheme: false },
+  { key: 'cafe', label: 'Café / dessert', recommendedTheme: 'mocha-peach', lockedTheme: false },
 ] as const
 export type DemoCategoryKey = (typeof DEMO_CATEGORIES)[number]['key']
 
@@ -128,13 +134,12 @@ export const CATEGORY_PRODUCTS: Record<DemoCategoryKey, DemoProduct[]> = {
     { name: 'Coffee', description: 'Freshly brewed coffee.', price: 250, image: null },
   ],
   'cake-studio': [
-    { name: 'Birthday Cake (1kg)', description: 'Custom decorated birthday cake.', price: 2800, image: null },
-    { name: 'Wedding Cake (tiered)', description: 'Multi-tier celebration cake.', price: 9000, image: null },
-    { name: 'Cupcakes (6)', description: 'Box of six decorated cupcakes.', price: 1200, image: null },
-    { name: 'Chocolate Cake (1kg)', description: 'Rich chocolate cake with fudge frosting.', price: 3000, image: null },
-    { name: 'Red Velvet Cake (1kg)', description: 'Red velvet with cream cheese frosting.', price: 3200, image: null },
-    { name: 'Cake Slice', description: 'Slice of our daily cake.', price: 300, image: null },
-    { name: 'Cake Pops (12)', description: 'Twelve decorated cake pops.', price: 1000, image: null },
+    { name: 'Birthday Cake (1kg)', description: 'Festive two-tier birthday cake with strawberries, macarons and candles.', price: 2800, image: '/images/photos/birthday-cake.webp' },
+    { name: 'Wedding Cake (tiered)', description: 'Elegant three-tier wedding cake with roses and gold accents.', price: 9000, image: '/images/photos/wedding-cake.webp' },
+    { name: 'Chocolate Cake (1kg)', description: 'Rich chocolate layer cake with glossy ganache drip and chocolate shavings.', price: 3000, image: '/images/photos/chocolate-cake.webp' },
+    { name: 'Cupcakes (6)', description: 'Box of six cupcakes with pink and white buttercream, sprinkles and a cherry.', price: 1200, image: '/images/photos/cupcakes-box.webp' },
+    { name: 'Cake Slice', description: 'Slice of our daily chocolate cake with cherry on top.', price: 300, image: '/images/photos/cake.webp' },
+    { name: 'Cake Pops (12)', description: 'Twelve sweet cake pops with white chocolate and flowers.', price: 1000, image: '/images/photos/cake-pops.webp' },
   ],
   pastry: [
     { name: 'Cupcake', description: 'Decorated cupcake.', price: 180, image: null },
@@ -195,7 +200,7 @@ export const DEMO_CATEGORY_PHOTOS: Record<DemoCategoryKey, string[]> = {
   fish: ['/images/photos/fish-fried-tilapia.webp', '/images/photos/fish-grilled.webp', '/images/photos/fish-fingers.webp'],
   restaurant: ['/images/photos/pilau.webp', '/images/photos/rice-stew.webp', '/images/photos/soda.webp'],
   bakery: ['/images/photos/bread.webp', '/images/photos/croissant.webp', '/images/photos/cake.webp'],
-  'cake-studio': ['/images/photos/birthday-cake.webp', '/images/photos/wedding-cake.webp'],
+  'cake-studio': ['/images/photos/birthday-cake.webp', '/images/photos/wedding-cake.webp', '/images/photos/chocolate-cake.webp', '/images/photos/cupcakes-box.webp', '/images/photos/cake.webp', '/images/photos/cake-pops.webp'],
   pastry: ['/images/photos/cupcake.webp', '/images/photos/doughnut.webp', '/images/photos/pastries.webp'],
   cafe: ['/images/photos/coffee.webp', '/images/photos/tea.webp', '/images/photos/samosa.webp', '/images/photos/cake.webp'],
 }
@@ -230,7 +235,19 @@ const RESEARCH_PRODUCT_PHOTOS: Record<string, string> = {
   'pizza': '/images/photos/pizza-pepperoni.webp',
   'nyama choma': '/images/photos/nyama-choma.webp',
   'cakes': '/images/photos/birthday-cake.webp',
-  'cupcakes': '/images/photos/cupcake.webp',
+  'birthday cake': '/images/photos/birthday-cake.webp',
+  'birthday cakes': '/images/photos/birthday-cake.webp',
+  'wedding cake': '/images/photos/wedding-cake.webp',
+  'wedding cakes': '/images/photos/wedding-cake.webp',
+  'chocolate cake': '/images/photos/chocolate-cake.webp',
+  'cupcakes': '/images/photos/cupcakes-box.webp',
+  'cupcakes (6)': '/images/photos/cupcakes-box.webp',
+  'cake slice': '/images/photos/cake.webp',
+  'cake pops': '/images/photos/cake-pops.webp',
+  'cake pops (12)': '/images/photos/cake-pops.webp',
+  'birthday cake (1kg)': '/images/photos/birthday-cake.webp',
+  'wedding cake (tiered)': '/images/photos/wedding-cake.webp',
+  'chocolate cake (1kg)': '/images/photos/chocolate-cake.webp',
   'pastries': '/images/photos/pastries.webp',
   'doughnuts': '/images/photos/doughnut.webp',
   'bread': '/images/photos/bread.webp',

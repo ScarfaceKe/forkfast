@@ -4,8 +4,10 @@ This site uses IndexNow to notify search engines when pages change.
 
 ## Automatic
 
-- Marketing site URLs are pinged at most once per day by the scheduled cron job.
+- Marketing site URLs are pinged at most once per day by the scheduled cron job (fallback).
 - When an admin launches a customer website, that site's homepage is pinged automatically.
+- On every deploy, the worker detects the new build id on the first request to a marketing page and pings IndexNow with the homepage, sitemap, landing pages, and blog index. This runs automatically; no manual step is needed.
+- `npm run deploy` also pings IndexNow after `wrangler deploy` via `scripts/ping-indexnow.mjs`.
 
 ## Manual trigger after a deploy
 

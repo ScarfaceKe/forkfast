@@ -7,6 +7,7 @@ import type {
   WebsiteClassification,
 } from '../../shared/screenshot-intelligence'
 import { newId, nowIso } from '../db/client'
+import { isPrivateHost } from './sources'
 import { COUNTY_BY_TOWN, findLocationMention } from './foods'
 
 const MAX_BYTES = 400_000
@@ -290,6 +291,9 @@ export async function auditWebsite(rawUrl: string | null | undefined): Promise<W
     if (!/^https?:$/.test(parsed.protocol)) throw new Error('unsupported scheme')
   } catch {
     return unavailableAudit(requestedUrl, 'could_not_be_inspected', 'The recorded website address is not a valid HTTP or HTTPS URL, so it was not inspected.')
+  }
+  if (isPrivateHost(parsed.hostname)) {
+    return unavailableAudit(requestedUrl, 'could_not_be_inspected', 'Private and local network addresses are not inspected.')
   }
 
   const limitations: string[] = []

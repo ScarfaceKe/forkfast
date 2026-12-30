@@ -16,3 +16,6 @@ secrets.env
 .wa_secret
 services/whatsapp/data/
 tmpsecrets/
+
+# Local phone review screenshots
+/review-phone/

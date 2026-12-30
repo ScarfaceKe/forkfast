@@ -5,7 +5,8 @@ import { readConfig } from '../server/config'
 import { newId, nowIso } from '../server/db/client'
 import { generatePreview, approvePreview } from '../server/demo/service'
 import { DEMO_CATEGORIES, DEMO_STORY, recommendedTheme, resolveDemoProducts, type DemoCategoryKey } from '../shared/demo'
-import { INDEXNOW_KEY, pingIndexNow } from '../shared/indexnow'
+import { INDEXNOW_KEY, pingIndexNow, marketingUrls } from '../shared/indexnow'
+import { BUILD_ID } from '../shared/buildId'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -400,6 +401,44 @@ app.all('*', async (c) => {
   return c.env.ASSETS.fetch(c.req.raw)
 })
 
+async function isMarketingHost(host: string, env: Env): Promise<boolean> {
+  let appHost = ''
+  try {
+    const config = readConfig(env)
+    if (config.origin) appHost = new URL(config.origin).hostname.toLowerCase()
+  } catch {}
+  if (!appHost) return true
+  if (host === appHost) return true
+  if (host === 'localhost' || host === '127.0.0.1') return true
+  if (host.endsWith('.freebuff.site') || host.endsWith('.workers.dev')) return true
+  return false
+}
+
+let contentChangeChecked = false
+
+async function pingIndexNowIfContentChanged(env: Env, origin: string): Promise<void> {
+  if (BUILD_ID === 'dev') return
+  if (!env.DB) return
+  let host = ''
+  try { host = new URL(origin).hostname.toLowerCase() } catch { return }
+  if (!(await isMarketingHost(host, env))) return
+  if (contentChangeChecked) return
+  contentChangeChecked = true
+  try {
+    const row = await env.DB.prepare("SELECT value FROM system_settings WHERE key = 'indexnow_content_version'").first<{ value: string }>()
+    let last = ''
+    try { last = row ? (JSON.parse(row.value)?.version ?? '') : '' } catch {}
+    if (last === BUILD_ID) return
+    const cleanOrigin = origin.replace(/\/+$/, '')
+    await Promise.all([
+      pingIndexNow(cleanOrigin, marketingUrls(cleanOrigin)).catch(() => {}),
+      env.DB.prepare("INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('indexnow_content_version', ?, ?, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(JSON.stringify({ version: BUILD_ID }), nowIso()).run().catch(() => {}),
+    ])
+  } catch {
+    // Never break the request flow.
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
@@ -414,6 +453,15 @@ export default {
 
     // Administrator sign-in is password based and handled by /api/admin/auth;
     // no third-party auth wrapper sits in front of the storefront or the API.
+    // Automatic IndexNow ping when marketing content changes (deploy). The daily
+    // cron remains the fallback when no request triggers this first.
+    if (request.method === 'GET') {
+      try {
+        ctx.waitUntil(pingIndexNowIfContentChanged(env, url.origin))
+      } catch {
+        // waitUntil may be unavailable in some test harnesses; ignore.
+      }
+    }
     const startedAt = Date.now()
     let response: Response
     try {
@@ -494,15 +542,8 @@ export default {
         if (last !== today) {
           const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '')
           if (origin) {
-            const urls = [
-              `${origin}/`,
-              `${origin}/sitemap.xml`,
-              `${origin}/restaurant-website-kenya/`,
-              `${origin}/restaurant-website-cost-kenya/`,
-              `${origin}/online-ordering-system-kenya/`,
-            ]
             // Fire and forget; do not block the cron tick.
-            pingIndexNow(origin, urls).catch(() => {})
+            pingIndexNow(origin, marketingUrls(origin)).catch(() => {})
             await db.prepare("INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('indexnow_last_ping', ?, ?, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(JSON.stringify({ date: today }), nowIso()).run()
           }
         }

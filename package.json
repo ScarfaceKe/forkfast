@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build && node scripts/postbuild.mjs",
+    "deploy": "npm run build && npx wrangler deploy && npm run indexnow:ping",
+    "indexnow:ping": "node scripts/ping-indexnow.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

@@ -3,6 +3,7 @@
 // no login, no CAPTCHA workaround, no scraping of search engines or maps.
 // A refusal (401/403/429) is recorded as a limitation, never bypassed.
 import type { WebsiteSnapshot } from '../../shared/research'
+import { isPrivateHost } from '../intelligence/sources'
 
 const MAX_BYTES = 400_000
 const TIMEOUT_MS = 8_000
@@ -99,6 +100,17 @@ export async function inspectWebsiteDetailed(requestedUrl: string): Promise<{ sn
     },
     notes: [],
     limitations: [],
+  }
+
+  let parsedUrl: URL | null = null
+  try {
+    parsedUrl = new URL(requestedUrl)
+    if (!/^https?:$/.test(parsedUrl.protocol)) throw new Error('bad scheme')
+  } catch {
+    return { snapshot: { ...empty, limitations: ['The recorded website address is not a valid HTTP or HTTPS URL.'] }, combinedHtml: '' }
+  }
+  if (isPrivateHost(parsedUrl.hostname)) {
+    return { snapshot: { ...empty, limitations: ['Private and local network addresses are not inspected.'] }, combinedHtml: '' }
   }
 
   const first = await fetchPage(requestedUrl)

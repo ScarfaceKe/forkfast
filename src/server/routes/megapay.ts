@@ -37,7 +37,9 @@ async function constantEqual(left: string, right: string): Promise<boolean> {
 /** Verifies the raw webhook body when MEGAPAY_WEBHOOK_SECRET is configured. */
 async function webhookAuthentic(c: { env: Env; req: { header: (name: string) => string | undefined } }, rawBody: string): Promise<boolean> {
   const configured = (c.env.MEGAPAY_WEBHOOK_SECRET ?? '').trim()
-  if (!configured) return true
+  // Fail closed: an unsigned webhook must never be accepted, even when no
+  // secret is configured. Operators must set MEGAPAY_WEBHOOK_SECRET.
+  if (!configured) return false
   const provided = (c.req.header('x-megapay-signature') ?? '').trim().toLowerCase().replace(/^sha256=/, '')
   if (!provided) return false
   return constantEqual(await hmacHex(rawBody, configured), provided)

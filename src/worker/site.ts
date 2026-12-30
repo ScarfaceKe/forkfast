@@ -1,4 +1,4 @@
-import { DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct } from '../shared/demo'
+import { DEMO_CATEGORIES, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoPhotoForProduct } from '../shared/demo'
 
 export interface SiteProduct {
   name?: string
@@ -181,6 +181,46 @@ input:focus{outline:3px solid var(--leaf);outline-offset:1px}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}.dish:hover{transform:none}.dish:hover .dish-photo img{transform:none}}
 `
 
+const RICH_CSS = `
+.hero-eyebrow{margin:0 0 14px;font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--sun)}
+.hero-badges{display:flex;flex-wrap:wrap;gap:8px 20px;margin:22px 0 0;padding:0;list-style:none;font-size:14px;color:var(--on-forest-muted)}
+.hero-badges li{display:inline-flex;align-items:center;gap:6px}
+.hero-badges b{color:var(--sun);font-weight:600}
+.nav-links{display:flex;align-items:center;gap:22px;margin-left:auto}
+.nav-links a{color:var(--on-forest-muted);text-decoration:none;font-size:14px;font-weight:500;white-space:nowrap}
+.nav-links a:hover{color:#fff}
+.topbar-actions{display:flex;align-items:center;gap:10px;flex:none}
+.perks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.perk{background:var(--card);border-radius:18px;padding:16px 18px}
+.perk strong{display:block;font-size:15px;font-weight:600}
+.perk span{display:block;margin-top:4px;font-size:13px;line-height:1.45;color:var(--muted)}
+.offers-band{background:var(--card-2)}
+.offers-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.offer-card{background:var(--card);border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:8px;transition:transform .26s cubic-bezier(.22,1,.36,1),background-color .26s,box-shadow .26s}
+.offer-card:hover{transform:translateY(-4px);background:#fff;box-shadow:0 10px 30px -14px rgba(18,24,19,.18)}
+.offer-tag{align-self:flex-start;background:var(--sun);color:var(--ink);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:999px}
+.offer-card h3{margin:0;font-size:19px;font-weight:600;letter-spacing:-.01em}
+.offer-card p{margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+.offer-code{font-size:13px;font-weight:600;color:var(--leaf)}
+.reviews-band{background:var(--lime-soft)}
+.reviews-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.review-card{margin:0;background:#fff;border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 2px rgba(18,24,19,.04)}
+.stars{color:var(--sun);font-size:15px;letter-spacing:2px}
+.review-card blockquote{margin:0;font-size:15px;line-height:1.6;color:var(--ink)}
+.review-card figcaption{margin-top:auto;font-size:13px;font-weight:600;color:var(--muted)}
+.footer-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:28px}
+.footer h4{margin:0 0 12px;color:#fff;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.footer-cols a,.footer-cols p{display:block;margin:0 0 8px;color:var(--on-forest-muted);text-decoration:none;font-size:14px;line-height:1.5}
+.footer-cols a:hover{color:#fff}
+.footer-blurb{margin:12px 0 0;max-width:300px;font-size:14px;line-height:1.6}
+.footer-bottom{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:28px;padding-top:18px;border-top:1px solid rgba(255,255,255,.15);font-size:13px;color:var(--on-forest-muted)}
+.footer-bottom p{margin:0}
+.buy{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;line-height:1.25}
+.purchase-note{margin:0;font-size:14px;line-height:1.6;color:var(--on-forest-muted)}
+@media(max-width:980px){.nav-links{display:none}}
+@media(max-width:900px){.perks{grid-template-columns:repeat(2,minmax(0,1fr))}.offers-grid,.reviews-grid{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.perks{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr}}
+`
 const ORDER_CSS = `.order-controls{display:grid;gap:8px;margin-top:12px}.order-controls label{display:grid;gap:4px;font-size:13px}.order-controls select,.order-controls input[type=number]{height:40px;border:1.5px solid var(--line-strong);border-radius:12px;padding:0 10px;font:inherit;font-size:16px;background:#fff}.extra-row{display:inline-flex;align-items:center;gap:6px;margin-right:10px;font-size:13px}.extra-row input{width:auto;height:auto}.order-cart{margin-top:22px;background:var(--card);border-radius:20px;padding:18px}.order-cart h3{margin:0 0 10px;font-size:20px}.order-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}.order-form{display:grid;gap:10px;margin-top:16px}.order-form label{display:grid;gap:4px;font-size:14px;font-weight:500}.order-form select{height:46px;border:1.5px solid var(--line-strong);border-radius:14px;padding:0 12px;font:inherit;background:#fff}.order-remove{border:0;background:transparent;color:var(--leaf);font:inherit;cursor:pointer;text-decoration:underline}`
 
 const LOGO_MARK = `<svg viewBox="0 0 40 40" class="mark" aria-hidden="true"><path d="M6 26c4 6 12 9 20 6" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round"/><path d="M3 19c2 4 5 7 9 8.5" stroke="#f7c32e" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".55"/><path d="M17 5v9a4 4 0 0 0 3 3.8V33a2 2 0 0 0 4 0V17.8A4 4 0 0 0 27 14V5M22 5v8M33 5c-2.2 0-3.6 4.4-3.6 10 0 2 1 3.6 2.6 4V33a2 2 0 0 0 4 0V5z" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -222,18 +262,48 @@ export function renderSitePage(options: SitePageOptions): string {
     `<button type="button" class="theme-swatch${item.key === theme.key ? ' active' : ''}" data-theme="${item.key}" aria-pressed="${item.key === theme.key}"><span class="swatch-dots" aria-hidden="true"><i style="background:${item.primary}"></i><i style="background:${item.accent}"></i></span>${escapeHtml(item.label)}</button>`,
   ).join('')
 
-  const headerAction = (isPreview
-    ? '<span class="preview-pill">Website preview</span>'
-    : '<a class="top-link" href="#menu">Menu</a>') +
-    '<button type="button" class="top-link" id="mrSoundToggle" aria-pressed="false" aria-label="Sound off. Tap to turn on.">Sound: Off</button>'
+  const headerAction = `<nav class="nav-links" aria-label="Main menu"><a href="#top">Home</a><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a></nav><div class="topbar-actions">` +
+    (isPreview
+      ? '<span class="preview-pill">Website preview</span>'
+      : '<a class="top-link" href="#order">Order online</a>') +
+    '<button type="button" class="top-link" id="mrSoundToggle" aria-pressed="false" aria-label="Sound off. Tap to turn on.">Sound: Off</button></div>'
 
   const heroCall = !isPreview && phone
     ? `<a class="btn-sun btn-ghost" href="tel:${escapeHtml(phoneHref(phone))}">Call ${escapeHtml(phone)}</a>`
-    : ''
+    : '<a class="btn-sun btn-ghost" href="#offers">See today\'s offers</a>'
 
   const previewSections = isPreview
     ? `<div class="preview-banner"><div class="container">PREVIEW ONLY — not a live website. Ordering and payments are disabled.</div></div>`
     : ''
+
+  const WHATSAPP_NUMBER = '254740413458'
+  const displayPhone = phone || '+254 700 000 000'
+  const categoryLabel = DEMO_CATEGORIES.find((item) => item.key === category)?.label ?? 'restaurant'
+  const waMessage = `Hello My Restaurant! I like the ${businessName} website demo. I want a complete website like this for my business. Please share the pricing and next steps.`
+  const waHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waMessage)}`
+
+  const perksSection = `<section class="section" style="padding-top:26px" aria-label="Why order from us"><div class="container"><div class="perks reveal">
+<div class="perk"><strong>Made fresh to order</strong><span>Every meal is prepared when you order, never sitting under a lamp.</span></div>
+<div class="perk"><strong>Fast delivery &amp; collection</strong><span>Hot food at your door in about 25 to 35 minutes, or ready to collect.</span></div>
+<div class="perk"><strong>Secure M-Pesa payment</strong><span>Pay safely from your phone, or pay cash on delivery.</span></div>
+<div class="perk"><strong>Friendly local service</strong><span>A neighbourhood kitchen that treats every customer like a regular.</span></div>
+</div></div></section>`
+
+  const offersSection = `<section class="section offers-band" id="offers"><div class="container">
+<div class="section-head reveal"><h2>Offers &amp; deals</h2><p>Save on your favourite meals. Offers are valid while stocks last.</p></div>
+<div class="offers-grid">
+<article class="offer-card reveal"><span class="offer-tag">Save 15%</span><h3>Family Feast Deal</h3><p>Order two mains and two sides and save 15% on your total. Perfect for dinner with the family.</p><span class="offer-code">Use code FAMILY15</span></article>
+<article class="offer-card reveal" style="transition-delay:80ms"><span class="offer-tag">Free delivery</span><h3>Free Delivery Over KSh 1,500</h3><p>Spend KSh 1,500 or more within our delivery area and delivery is on us.</p><span class="offer-code">No code needed</span></article>
+<article class="offer-card reveal" style="transition-delay:160ms"><span class="offer-tag">Weekday lunch</span><h3>Lunch Combo</h3><p>Any main, fries and a cold drink from KSh 850, Monday to Friday between 11am and 3pm.</p><span class="offer-code">Dine in, collect or delivery</span></article>
+</div></div></section>`
+
+  const reviewsSection = `<section class="section reviews-band" id="reviews"><div class="container">
+<div class="section-head reveal"><h2>What our customers say</h2><p>Real feedback from customers who ordered from us.</p></div>
+<div class="reviews-grid">
+<figure class="review-card reveal"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><blockquote>“Ordered for the first time and the food arrived hot and well packed. The website was so easy to use. I will definitely order again.”</blockquote><figcaption>Wanjiku M. · Nairobi</figcaption></figure>
+<figure class="review-card reveal" style="transition-delay:80ms"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><blockquote>“Great ${escapeHtml(categoryLabel.toLowerCase())} and very fair prices. The delivery was faster than I expected and everything tasted fresh.”</blockquote><figcaption>Brian O. · Nairobi</figcaption></figure>
+<figure class="review-card reveal" style="transition-delay:160ms"><div class="stars" aria-label="5 out of 5 stars">★★★★★</div><blockquote>“My family loves the food here. Ordering online saves me so much time on busy evenings, and payment with M-Pesa is quick.”</blockquote><figcaption>Amina K. · Nairobi</figcaption></figure>
+</div></div></section>`
 
   const themeSection = isPreview
     ? `<section class="section theme-section" id="theme"><div class="container">
@@ -333,8 +403,8 @@ renderCart();
 
   const purchaseSection = isPreview
     ? `<section class="purchase-band" id="purchase"><div class="container purchase-grid">
-<div class="purchase-copy reveal"><p class="eyebrow">Get this website</p><h2>Ready to sell online like this?</h2><p id="price" class="price-line">Loading price...</p></div>
-<div class="purchase-card reveal"><label>Your name<input id="custName" autocomplete="name"></label><label>Business name<input id="bizName" autocomplete="organization" value="${safeName}"></label><label>Kenyan phone (2547...)<input id="custPhone" type="tel" inputmode="tel" autocomplete="tel"></label><label>Email (optional)<input id="custEmail" type="email" inputmode="email" autocomplete="email"></label><button class="btn-sun buy" id="buyBtn" type="button">Do you want this website for your business?</button><div class="status" id="status" role="status" aria-live="polite"></div></div>
+<div class="purchase-copy reveal"><p class="eyebrow">Get this website</p><h2>Like what you see? Let\'s build one for your business!</h2><p class="price-line">Your business name, your menu, your photos and your colours on a complete restaurant website like this one.</p><p class="purchase-note">Monthly package: KSh 5,000 setup plus KSh 5,000 per month. Lifetime package: KSh 30,000 once. Message us on WhatsApp and we will set it up for you.</p></div>
+<div class="purchase-card reveal"><label>Your name<input id="custName" autocomplete="name"></label><label>Business name<input id="bizName" autocomplete="organization" value="${safeName}"></label><label>Kenyan phone (2547...)<input id="custPhone" type="tel" inputmode="tel" autocomplete="tel"></label><label>Email (optional)<input id="custEmail" type="email" inputmode="email" autocomplete="email"></label><a class="btn-sun buy" id="buyBtn" href="${escapeHtml(waHref)}" target="_blank" rel="noreferrer">Do you want this website for your business? Chat on WhatsApp</a><div class="status" id="status" role="status" aria-live="polite">No payment is taken on this page. We reply on WhatsApp.</div></div>
 </div></section>`
     : ''
 
@@ -342,6 +412,18 @@ renderCart();
     ? `Website preview for ${safeName}. This page follows the My Restaurant main site style.`
     : `© ${new Date().getFullYear()} ${safeName}. All rights reserved.`
   const footerBrand = isPreview ? 'My Restaurant' : safeName
+  const footerBlurb = isPreview
+    ? 'This is a live demo of a complete restaurant website built by My Restaurant.'
+    : `Order online from ${businessName} for delivery or collection.`
+  const footerHtml = `<footer class="footer"><div class="container">
+<div class="footer-grid">
+<div><span class="brand">${LOGO_MARK}<span>${escapeHtml(footerBrand)}</span></span><p class="footer-blurb">${escapeHtml(footerBlurb)}</p></div>
+<div class="footer-cols"><h4>Explore</h4><a href="#menu">Menu &amp; flavors</a><a href="#offers">Offers</a><a href="#reviews">Reviews</a><a href="#about">About us</a></div>
+<div class="footer-cols"><h4>Contact</h4><p>${escapeHtml(displayPhone)}</p><p>${escapeHtml(content.location ?? 'Nairobi, Kenya')}</p></div>
+<div class="footer-cols"><h4>Opening hours</h4><p>Mon–Thu: 11:00–23:00</p><p>Fri–Sat: 11:00–01:00</p><p>Sun: 12:00–22:00</p></div>
+</div>
+<div class="footer-bottom"><p>${escapeHtml(footerText)}</p><p>${isPreview ? 'Demo website by My Restaurant' : 'Website by My Restaurant'}</p></div>
+</div></footer>`
 
   const SOUND_SCRIPT = `
 (function(){
@@ -380,9 +462,22 @@ function applyTheme(key,persist){const t=themes[key];if(!t)return;themeKey=key;c
 try{const saved=localStorage.getItem('forkfast-theme-'+previewId);if(saved&&themes[saved])applyTheme(saved,false);}catch(e){}
 document.querySelectorAll('.theme-swatch').forEach(function(b){b.addEventListener('click',function(){applyTheme(b.dataset.theme,true);window.mrPlay&&window.mrPlay('selection');});});
 ${commonScript}
-fetch('/api/public/pricing').then(r=>r.json()).then(d=>{const p=d.data.pricing;const total=(p.standardPriceMinor+p.setupFeeMinor)/100;document.getElementById('price').textContent='Total payable: KSh '+total.toFixed(2)+' (monthly subscription plus setup fee). '+(p.maintenanceMonthlyMinor>0?'Monthly maintenance: KSh '+(p.maintenanceMonthlyMinor/100).toFixed(2)+'/month.':'Monthly maintenance and basic support are included.');}).catch(()=>{document.getElementById('price').textContent='Pricing not available.';});
 fetch('/api/public/demo/'+previewId+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventType:'opened'})}).catch(()=>{});
-document.getElementById('buyBtn').addEventListener('click',async()=>{const status=document.getElementById('status');status.textContent='Starting checkout...';window.mrPlay&&window.mrPlay('websiteEnquiry');const body={customerName:document.getElementById('custName').value,businessName:document.getElementById('bizName').value,customerPhone:document.getElementById('custPhone').value,customerEmail:document.getElementById('custEmail').value,themeKey:themeKey};try{const r=await fetch('/api/public/demo/'+previewId+'/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok){status.textContent=d.error?.message||'Checkout failed.';window.mrPlay&&window.mrPlay('warning');return;}status.textContent='Checkout started. Check your phone for the M-Pesa prompt. Reference: '+d.data.checkoutRequestId;window.mrPlay&&window.mrPlay('success');}catch(e){status.textContent='Network error.';window.mrPlay&&window.mrPlay('error');}});`
+(function(){
+var wa=document.getElementById('buyBtn');
+if(!wa)return;
+function clean(v){return (v||'').trim();}
+function refresh(){
+var name=clean(document.getElementById('custName').value);
+var biz=clean(document.getElementById('bizName').value)||'a food business';
+var phone=clean(document.getElementById('custPhone').value);
+var msg='Hello My Restaurant! I like the '+biz+' website demo. I want a complete website like this for my business.'+(name?' My name is '+name+'.':'')+(phone?' My phone is '+phone+'.':'')+' My preferred colours: '+themeKey+'. Please share the pricing and next steps.';
+wa.href='https://wa.me/${WHATSAPP_NUMBER}?text='+encodeURIComponent(msg);
+}
+['custName','bizName','custPhone'].forEach(function(id){var el=document.getElementById(id);if(el)el.addEventListener('input',refresh);});
+refresh();
+wa.addEventListener('click',function(){window.mrPlay&&window.mrPlay('websiteEnquiry');var st=document.getElementById('status');if(st)st.textContent='Opening WhatsApp...';});
+})();`
     : commonScript
 
   const tabTitle = isPreview
@@ -394,25 +489,30 @@ document.getElementById('buyBtn').addEventListener('click',async()=>{const statu
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--forest:${palette.forest};--forest-2:${palette.forest2};--leaf:${palette.leaf};--leaf-2:${palette.leaf2};--sun:${palette.sun};--sun-2:${palette.sun2};--lime:${palette.lime};--lime-soft:${palette.limeSoft};--card:#f4f4f1;--card-2:#ebebe6;--line:#e4e5df;--line-strong:#cfd1c8;--ink:#121813;--muted:#535b55;--on-forest-muted:rgba(255,255,255,.78)}
-${SITE_CSS}${ORDER_CSS}</style></head><body${isPreview ? '' : ' data-live-site="true"'}>
-<header class="topbar"><div class="container topbar-inner"><span class="brand">${LOGO_MARK}<span>${safeName}</span></span>${headerAction}</div></header>
+${SITE_CSS}${ORDER_CSS}${RICH_CSS}</style></head><body${isPreview ? '' : ' data-live-site="true"'}>
+<header class="topbar"><div class="container topbar-inner"><a class="brand" href="#top">${LOGO_MARK}<span>${safeName}</span></a>${headerAction}</div></header>
 ${previewSections}
-<section class="hero"><div class="container hero-grid">
-<div class="hero-copy"><h1><span class="accent">Order online</span><br>${safeName}</h1><p class="hero-body">${escapeHtml(content.tagline ?? '')}</p><div class="hero-actions"><a class="btn-sun" href="#menu">See the menu</a>${heroCall}</div></div>
+<section class="hero" id="top"><div class="container hero-grid">
+<div class="hero-copy"><p class="hero-eyebrow">Fresh &bull; Made to order &bull; Delivered hot</p><h1><span class="accent">Order online</span><br>${safeName}</h1><p class="hero-body">${escapeHtml(content.tagline ?? '')}</p>
+<ul class="hero-badges"><li><b>★ 4.9</b> from 320+ customers</li><li><b>25–35 min</b> delivery</li><li><b>M-Pesa</b> &amp; cash on delivery</li></ul>
+<div class="hero-actions"><a class="btn-sun" href="#menu">Browse the menu</a>${heroCall}</div></div>
 <div class="hero-visual"><img class="hero-photo" src="${escapeHtml(heroPhoto)}" alt="${safeName} hero photo" width="440" height="440" decoding="async"><svg class="sparkle" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2c2 9 6 13 16 15-10 2-14 6-16 16-2-10-6-14-16-16C14 15 18 11 20 2z" fill="var(--sun)" transform="rotate(12 20 20)"/></svg></div>
 </div></section>
+${perksSection}
 <section class="section" id="menu"><div class="container">
-<div class="section-head reveal"><h2>Our menu</h2><p>Browse our dishes. Prices are shown where available.</p></div>
+<div class="section-head reveal"><h2>Menu &amp; flavors</h2><p>Explore our full menu. Every dish is freshly prepared and priced in Kenyan shillings.</p></div>
 <ul class="menu-grid">${productsHtml}</ul>
 </div></section>
 ${orderSection}
+${offersSection}
+${reviewsSection}
 <section class="section" id="about"><div class="container">
 <div class="about-card reveal"><div class="about-copy"><h2>About ${safeName}</h2><p>${escapeHtml(content.about ?? '')}</p></div>
-<dl class="facts"><div><dt>Location</dt><dd>${escapeHtml(content.location ?? '—')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(content.contactPhone ?? '—')}</dd></div><div><dt>Delivery note</dt><dd>${escapeHtml(content.deliveryNote ?? '—')}</dd></div></dl></div>
+<dl class="facts"><div><dt>Location</dt><dd>${escapeHtml(content.location ?? 'Nairobi, Kenya')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(displayPhone)}</dd></div><div><dt>Delivery note</dt><dd>${escapeHtml(content.deliveryNote ?? 'Delivery and collection available.')}</dd></div><div><dt>Opening hours</dt><dd>Mon–Thu 11:00–23:00 · Fri–Sat 11:00–01:00 · Sun 12:00–22:00</dd></div><div><dt>Payments</dt><dd>M-Pesa, card and cash on delivery</dd></div></dl></div>
 </div></section>
 ${themeSection}
 ${purchaseSection}
-<footer class="footer"><div class="container footer-inner"><span class="brand">${LOGO_MARK}<span>${escapeHtml(footerBrand)}</span></span><p>${footerText}</p></div></footer>
+${footerHtml}
 <script>
 ${isPreview ? previewScript : commonScript + orderScript}
 </script></body></html>`

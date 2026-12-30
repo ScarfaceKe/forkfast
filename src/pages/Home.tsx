@@ -144,7 +144,7 @@ function ExploreDesigns() {
               <p className="mt-1 text-[13px] font-medium text-leaf">{d.category}</p>
               <p className="mt-2 text-[14px] text-muted">{d.description}</p>
               <div className="mt-4">
-                <ButtonLink to={`/demo/category/${d.key}`} variant="sun" size="sm" onClick={() => playNavigation()}>View Demo</ButtonLink>
+                <ButtonLink to={`/demo/category/${d.key}`} reloadDocument variant="sun" size="sm" onClick={() => playNavigation()}>View Demo</ButtonLink>
               </div>
             </div>
           </Reveal>

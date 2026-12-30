@@ -33,6 +33,14 @@ function ScrollToTop() {
   return null
 }
 
+/** Demo pages are server-rendered by the Worker. Force a full page load if the SPA reaches this path. */
+function DemoRedirect() {
+  useEffect(() => {
+    window.location.replace(window.location.pathname + window.location.search)
+  }, [])
+  return null
+}
+
 function Pages() {
   const location = useLocation()
   return (
@@ -57,6 +65,7 @@ function Pages() {
           <Route path="reviews" element={<ReviewsPage />} />
           <Route path="about" element={<About />} />
           <Route path="customer" element={<CustomerPortal />} />
+          <Route path="demo/*" element={<DemoRedirect />} />
           <Route path="styleguide" element={<Styleguide />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

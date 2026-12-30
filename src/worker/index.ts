@@ -4,7 +4,7 @@ import { CATEGORIES, MENU } from '../data'
 import { readConfig } from '../server/config'
 import { newId, nowIso } from '../server/db/client'
 import { generatePreview, approvePreview } from '../server/demo/service'
-import { DEMO_CATEGORIES } from '../shared/demo'
+import { CATEGORY_PRODUCTS, DEMO_CATEGORIES, DEMO_STORY, type DemoCategoryKey } from '../shared/demo'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -200,6 +200,25 @@ app.get('/demo/:previewId', async (c) => {
   if (!row) return c.text('Preview not found.', 404)
   let content: SiteContent = {}
   try { content = JSON.parse(row.content) } catch {}
+  const category = row.category as DemoCategoryKey
+  const defaults = CATEGORY_PRODUCTS[category] ?? []
+  const story = DEMO_STORY[category]
+  const stored = Array.isArray(content.products) ? content.products : []
+  // Old demo previews stored only the first few sample products. Replace those
+  // with the full category menu, while keeping admin-written custom menus.
+  const looksGenerated = stored.length === 0 || (stored.length <= 4 && stored.every((p) => defaults.some((d) => d.name === p?.name)))
+  if (looksGenerated && defaults.length) {
+    content.products = defaults.map((d) => {
+      const saved = stored.find((p) => p?.name === d.name)
+      return { ...d, ...(saved?.description ? { description: saved.description } : {}) }
+    })
+  }
+  if (story) {
+    if (!content.tagline || /^Order online from /.test(content.tagline)) content.tagline = story.tagline
+    if (!content.about || /^A preview of an online ordering website/.test(content.about)) content.about = story.about
+  }
+  if (!content.location) content.location = 'Nairobi, Kenya'
+  if (!content.deliveryNote) content.deliveryNote = 'Delivery and collection available.'
   const origin = new URL(c.req.url).origin
   return c.html(renderSitePage({
     mode: 'preview',
@@ -239,7 +258,12 @@ app.get('/demo/category/:category', async (c) => {
   const now = nowIso()
   await db.prepare(`INSERT INTO leads (id, business_name, name_key, category, subcategory, description, business_model, offerings, website_status, website_url, website_domain, website_issues, location, town, county, shopping_mall, branch, maps_url, status, qualification, outreach_ready, sources, source_url, verification, physically_visited, contacted, priority, duplicate_of, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, '', '', 'ready_made', '[]', 'none', '', '', '[]', 'CBD', 'Nairobi', '', '', '', '', 'draft', 'incomplete', 0, '[]', '', 'manual', 0, 0, 0, NULL, 'system', ?, ?)`).bind(leadId, businessName, businessName.toLowerCase().replace(/[^a-z0-9]+/g, ''), category, now, now).run()
   await db.prepare("INSERT INTO lead_permissions (lead_id, status, channels, created_at, updated_at) VALUES (?, 'not_obtained', '[]', ?, ?)").bind(leadId, now, now).run()
-  const preview = await generatePreview(db, 'system', leadId, { category: category as any, content: { businessName }, status: 'draft' })
+  const story = DEMO_STORY[category as DemoCategoryKey]
+  const preview = await generatePreview(db, 'system', leadId, {
+    category: category as any,
+    content: { businessName, ...(story ? { tagline: story.tagline, about: story.about } : {}) },
+    status: 'draft',
+  })
   await approvePreview(db, 'system', preview.id)
   return c.redirect(`/demo/${preview.id}`, 302)
 })

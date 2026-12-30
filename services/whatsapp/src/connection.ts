@@ -156,7 +156,24 @@ export class ConnectionManager {
           return
         }
 
-        // Don't auto-reconnect during active pairing attempt
+        this.logger.warn({ statusCode, errorMsg, pairingInProgress: this.pairingInProgress }, 'connection closed')
+
+        // During pairing, WhatsApp closes the socket with restartRequired after
+        // the phone enters the code; we must reconnect to finish registration.
+        if (this.pairingInProgress && restartRequired) {
+          this.state.status = 'reconnecting'
+          this.state.reconnectAttempts += 1
+          await this.pushState()
+          setTimeout(() => {
+            if (!this.pairingInProgress) return
+            if (this.sock !== null && this.sock !== sock) return
+            this.sock = null
+            this.start().catch((e) => this.logger.error(e))
+          }, 1000)
+          return
+        }
+
+        // Don't auto-reconnect during active pairing attempt (genuine disconnect)
         if (this.pairingInProgress) {
           if (this.sock === sock) this.sock = null
           this.state.status = 'disconnected'

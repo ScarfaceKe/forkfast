@@ -138,7 +138,7 @@ function ExploreDesigns() {
       <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {designs.map((d, i) => (
           <Reveal key={d.key} delay={(i % 3) * 0.06} className="overflow-hidden rounded-[var(--radius-md)] bg-card shadow-[var(--shadow-card)]">
-            <img src={DEMO_HERO_PHOTOS[d.key as keyof typeof DEMO_HERO_PHOTOS]} alt={d.name} className="aspect-[16/10] w-full object-cover" />
+            <img src={DEMO_HERO_PHOTOS[d.key as keyof typeof DEMO_HERO_PHOTOS]} alt={`${d.name} demo preview`} className="aspect-[16/10] w-full object-cover" />
             <div className="p-6">
               <h3 className="text-[19px] font-semibold">{d.name}</h3>
               <p className="mt-1 text-[13px] font-medium text-leaf">{d.category}</p>
@@ -269,6 +269,15 @@ export function Home() {
       <ExploreDesigns />
       <HowItWorks />
       <Pricing />
+      <section className="container-page pt-24 md:pt-28" aria-labelledby="resources">
+        <h2 id="resources" className="text-[clamp(1.9rem,1.2rem+1.8vw,2.4rem)] leading-[1.1] font-semibold">Learn more</h2>
+        <p className="mt-3 max-w-[560px] text-[16px] leading-relaxed text-muted">Read about restaurant websites, online ordering, and pricing in Kenya.</p>
+        <ul className="mt-6 flex flex-col gap-2">
+          <li><a href="/restaurant-website-kenya/" className="text-forest underline hover:no-underline">Restaurant website in Kenya</a></li>
+          <li><a href="/restaurant-website-cost-kenya/" className="text-forest underline hover:no-underline">Restaurant website cost in Kenya</a></li>
+          <li><a href="/online-ordering-system-kenya/" className="text-forest underline hover:no-underline">Online ordering system for restaurants in Kenya</a></li>
+        </ul>
+      </section>
       <WhatsAppEnquiry />
     </>
   )

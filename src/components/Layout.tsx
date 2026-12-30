@@ -309,6 +309,14 @@ export function Footer() {
               </ul>
             </div>
           ))}
+          <div>
+            <h2 className="mb-3 text-[15px] font-semibold text-sun">Resources</h2>
+            <ul className="flex flex-col">
+              <li><a href="/restaurant-website-kenya/" className="inline-flex min-h-10 items-center text-[15px] text-on-forest-muted hover:text-white">Restaurant website in Kenya</a></li>
+              <li><a href="/restaurant-website-cost-kenya/" className="inline-flex min-h-10 items-center text-[15px] text-on-forest-muted hover:text-white">Restaurant website cost</a></li>
+              <li><a href="/online-ordering-system-kenya/" className="inline-flex min-h-10 items-center text-[15px] text-on-forest-muted hover:text-white">Online ordering system</a></li>
+            </ul>
+          </div>
           <div className="sm:col-span-3 lg:col-span-1">
             <h2 className="mb-2 text-[15px] font-semibold text-sun">{FOOTER.newsletter.title}</h2>
             <p className="mb-4 text-[14px] text-on-forest-muted">{FOOTER.newsletter.body}</p>

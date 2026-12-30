@@ -343,6 +343,33 @@ app.get('/sitemap.xml', (c) => {
   return c.text(body, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
 })
 
+// IndexNow: serves the verification key file for any host and exposes an endpoint
+// that pings Bing (and other IndexNow engines) with changed URLs.
+const INDEXNOW_KEY = '1234567890abcdef1234567890abcdef'
+
+app.get(`/${INDEXNOW_KEY}.txt`, (c) => {
+  return c.text(INDEXNOW_KEY, 200, { 'Content-Type': 'text/plain; charset=utf-8' })
+})
+
+app.post('/api/indexnow', async (c) => {
+  const body = await c.req.json().catch(() => ({} as any))
+  const requestOrigin = new URL(c.req.url).origin.replace(/\/+$/, '')
+  const host = (typeof body?.host === 'string' && body.host) || new URL(c.req.url).hostname
+  const urlList = Array.isArray(body?.urlList) && body.urlList.length ? body.urlList : [`${requestOrigin}/`]
+  const keyLocation = `${requestOrigin}/${INDEXNOW_KEY}.txt`
+  try {
+    const res = await fetch('https://api.indexnow.org/indexnow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ host, key: INDEXNOW_KEY, keyLocation, urlList }),
+    })
+    const text = await res.text().catch(() => '')
+    return c.json({ ok: res.ok, status: res.status, body: text.slice(0, 500) })
+  } catch (err) {
+    return c.json({ ok: false, error: String(err) }, 500)
+  }
+})
+
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 
 app.all('*', async (c) => {

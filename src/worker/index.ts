@@ -306,6 +306,21 @@ app.get('/site/:ref', async (c) => {
   return c.html(await liveSiteHtml(db, site, new URL(c.req.url).origin))
 })
 
+// SEO: robots.txt and sitemap.xml for every host (marketing site and live sites).
+app.get('/robots.txt', (c) => {
+  const origin = new URL(c.req.url).origin
+  const body = `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`
+  return c.text(body, 200, { 'Content-Type': 'text/plain; charset=utf-8' })
+})
+
+app.get('/sitemap.xml', (c) => {
+  const origin = new URL(c.req.url).origin
+  const urls = [`${origin}/`]
+  const entries = urls.map((u) => `  <url><loc>${u}</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`).join('\n')
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`
+  return c.text(body, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
+})
+
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 
 app.all('*', async (c) => {

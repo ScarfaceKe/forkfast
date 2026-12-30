@@ -634,7 +634,7 @@ ${previewSections}
 <div class="hero-copy"><p class="hero-eyebrow">Fresh &bull; Made to order &bull; Delivered hot</p><h1><span class="accent">Order online</span><br>${safeName}</h1><p class="hero-body">${escapeHtml(content.tagline ?? '')}</p>
 <ul class="hero-badges"><li><b>★ 4.9</b> from 320+ customers</li><li><b>25–35 min</b> delivery</li><li><b>M-Pesa</b> &amp; cash on delivery</li></ul>
 <div class="hero-actions"><a class="btn-sun" href="#menu">Browse the menu</a>${heroCall}</div></div>
-<div class="hero-visual"><img class="hero-photo" src="${escapeHtml(heroPhoto)}" alt="${safeName} hero photo" width="440" height="440" decoding="async"><svg class="sparkle" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2c2 9 6 13 16 15-10 2-14 6-16 16-2-10-6-14-16-16C14 15 18 11 20 2z" fill="var(--sun)" transform="rotate(12 20 20)"/></svg></div>
+<div class="hero-visual"><img class="hero-photo" src="${escapeHtml(heroPhoto)}" alt="${safeName} hero photo" width="440" height="440" loading="eager" fetchpriority="high" decoding="async"><svg class="sparkle" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2c2 9 6 13 16 15-10 2-14 6-16 16-2-10-6-14-16-16C14 15 18 11 20 2z" fill="var(--sun)" transform="rotate(12 20 20)"/></svg></div>
 </div></section>
 ${trySection}
 ${perksSection}

@@ -320,6 +320,8 @@ app.get('/sitemap.xml', (c) => {
   // and index the live, interactive demos.
   const demoCategories = DEMO_CATEGORIES.map((item) => item.key)
   for (const key of demoCategories) urls.push(`${origin}/demo/category/${key}`)
+  // Crawlable landing pages targeting high-value search queries.
+  for (const slug of ['restaurant-website-kenya', 'restaurant-website-cost-kenya', 'online-ordering-system-kenya']) urls.push(`${origin}/${slug}/`)
   const entries = urls.map((u) => `  <url><loc>${u}</loc><changefreq>weekly</changefreq><priority>${u === `${origin}/` ? '1.0' : '0.8'}</priority></url>`).join('\n')
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`
   return c.text(body, 200, { 'Content-Type': 'application/xml; charset=utf-8' })

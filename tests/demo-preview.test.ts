@@ -159,6 +159,8 @@ describe('demo preview photos and checkout button', () => {
     expect(cakeHtml).toContain('/images/photos/birthday-cake.webp')
     expect(cakeHtml).toContain('/images/photos/wedding-cake.webp')
     expect(cakeHtml).toContain('/images/photos/chocolate-cake.webp')
+    expect(cakeHtml).toContain('/images/photos/red-velvet-cake.webp')
+    expect(cakeHtml).toContain('/images/photos/vanilla-cake.webp')
     expect(cakeHtml).toContain('/images/photos/cupcakes-box.webp')
     expect(cakeHtml).toContain('/images/photos/cake.webp')
     expect(cakeHtml).toContain('/images/photos/cake-pops.webp')

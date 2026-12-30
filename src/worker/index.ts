@@ -206,11 +206,9 @@ app.get('/demo/:previewId', async (c) => {
   const stored = Array.isArray(content.products) ? content.products : []
   // Old demo previews stored only the sample products of that time. Replace
   // those with the current category menu, while keeping admin-written custom
-  // menus. LEGACY_PRODUCT_NAMES lists old sample names that are no longer used.
-  const LEGACY_PRODUCT_NAMES = ['Red Velvet Cake (1kg)']
+  // menus.
   const fromDefaults = stored.length > 0 && stored.length <= defaults.length && stored.every((p) => defaults.some((d) => d.name === p?.name))
-  const fromLegacy = stored.length > 0 && stored.every((p) => defaults.some((d) => d.name === p?.name) || LEGACY_PRODUCT_NAMES.includes(String(p?.name ?? '')))
-  const looksGenerated = stored.length === 0 || fromDefaults || fromLegacy
+  const looksGenerated = stored.length === 0 || fromDefaults
   if (looksGenerated && defaults.length) {
     content.products = defaults.map((d) => ({ ...d }))
   }

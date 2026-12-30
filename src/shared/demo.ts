@@ -164,6 +164,67 @@ export const CATEGORY_PRODUCTS: Record<DemoCategoryKey, DemoProduct[]> = {
   ],
 }
 
+// Names from older sample menus that were replaced by better items.
+export const LEGACY_GENERATED_NAMES = [
+  'Fries', 'Chicken Shawarma Combo', 'Extra Cheese', 'Cheese & Herb Dip', 'Chicken Pieces (4)', 'Coleslaw',
+  'Chips', 'Ugali', 'Ugali, Sukuma & Beef', 'Chicken Curry & Rice', 'Chapati (2)', 'Fresh Juice', 'Chocolate Muffin',
+  'Chocolate Brownie', 'Cinnamon Roll', 'Macarons (6)', 'Snack', 'Dessert', 'Iced Latte',
+]
+
+// Demo prices used only when a preview product has no price yet, so every
+// demo can still show and test the cart and checkout.
+const DEMO_FALLBACK_PRICES: Record<string, number> = {
+  burger: 650, pizza: 900, chicken: 750, shawarma: 450, 'nyama-choma': 1100, fish: 900,
+  restaurant: 650, bakery: 200, 'cake-studio': 2800, pastry: 250, cafe: 300,
+}
+
+export interface DemoMenuItem {
+  id: string
+  name: string
+  description: string
+  priceMinor: number
+  image: string | null
+}
+
+/**
+ * Products shown on a preview page. Old generated previews stored only the
+ * sample products of that time, so those are replaced by the current category
+ * menu. Admin-written custom menus are kept.
+ */
+export function resolveDemoProducts(category: string, stored: unknown): DemoProduct[] {
+  const key = category as DemoCategoryKey
+  const defaults = CATEGORY_PRODUCTS[key] ?? []
+  const list = (Array.isArray(stored) ? stored : []).filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+  const fromDefaults = list.length > 0 && list.every((p) => defaults.some((d) => d.name === p.name) || LEGACY_GENERATED_NAMES.includes(String(p.name ?? '')))
+  if ((fromDefaults || list.length === 0) && defaults.length) return defaults.map((d) => ({ ...d }))
+  return list
+    .map((p, index) => {
+      const rawPrice = p.price == null || p.price === '' ? null : Number(p.price)
+      const fallbackDefault = defaults.length ? defaults[index % defaults.length] : null
+      const fallbackPrice = DEMO_FALLBACK_PRICES[key] ?? fallbackDefault?.price ?? 500
+      return {
+        name: String(p.name ?? 'Menu item'),
+        description: String(p.description ?? ''),
+        price: rawPrice != null && Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallbackPrice,
+        image: typeof p.image === 'string' && p.image ? p.image : demoPhotoForProduct(key, String(p.name ?? ''), index),
+      }
+    })
+    .filter((p) => p.name)
+}
+
+/** Priced products that a preview visitor can add to the demo cart. */
+export function demoMenuItems(category: string, stored: unknown): DemoMenuItem[] {
+  return resolveDemoProducts(category, stored)
+    .map((p, index) => ({
+      id: `demo-${index + 1}`,
+      name: p.name,
+      description: p.description,
+      priceMinor: p.price != null && Number.isFinite(Number(p.price)) ? Math.round(Number(p.price) * 100) : 0,
+      image: p.image,
+    }))
+    .filter((item) => item.priceMinor > 0)
+}
+
 // Default story copy for demo previews, per category.
 export const DEMO_STORY: Record<DemoCategoryKey, { tagline: string; about: string }> = {
   burger: { tagline: 'Juicy burgers, crispy fries and cold drinks, made fresh when you order.', about: 'Every burger is made to order with fresh beef, crisp vegetables and our house sauce. From a quick lunch to a family feast, we have a meal for everyone.' },

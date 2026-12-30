@@ -4,7 +4,7 @@ import { CATEGORIES, MENU } from '../data'
 import { readConfig } from '../server/config'
 import { newId, nowIso } from '../server/db/client'
 import { generatePreview, approvePreview } from '../server/demo/service'
-import { CATEGORY_PRODUCTS, DEMO_CATEGORIES, DEMO_STORY, recommendedTheme, type DemoCategoryKey } from '../shared/demo'
+import { DEMO_CATEGORIES, DEMO_STORY, recommendedTheme, resolveDemoProducts, type DemoCategoryKey } from '../shared/demo'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -201,23 +201,11 @@ app.get('/demo/:previewId', async (c) => {
   let content: SiteContent = {}
   try { content = JSON.parse(row.content) } catch {}
   const category = row.category as DemoCategoryKey
-  const defaults = CATEGORY_PRODUCTS[category] ?? []
   const story = DEMO_STORY[category]
-  const stored = Array.isArray(content.products) ? content.products : []
   // Old demo previews stored only the sample products of that time. Replace
   // those with the current category menu, while keeping admin-written custom
   // menus.
-  // Names from older sample menus that were replaced by better items.
-  const LEGACY_GENERATED_NAMES = [
-    'Fries', 'Chicken Shawarma Combo', 'Extra Cheese', 'Cheese & Herb Dip', 'Chicken Pieces (4)', 'Coleslaw',
-    'Chips', 'Ugali', 'Ugali, Sukuma & Beef', 'Chicken Curry & Rice', 'Chapati (2)', 'Fresh Juice', 'Chocolate Muffin',
-    'Chocolate Brownie', 'Cinnamon Roll', 'Macarons (6)', 'Snack', 'Dessert', 'Iced Latte',
-  ]
-  const fromDefaults = stored.length > 0 && stored.every((p) => defaults.some((d) => d.name === p?.name) || LEGACY_GENERATED_NAMES.includes(String(p?.name ?? '')))
-  const looksGenerated = stored.length === 0 || fromDefaults
-  if (looksGenerated && defaults.length) {
-    content.products = defaults.map((d) => ({ ...d }))
-  }
+  content.products = resolveDemoProducts(category, content.products)
   if (story) {
     if (!content.tagline || /^Order online from /.test(content.tagline)) content.tagline = story.tagline
     if (!content.about || /^A preview of an online ordering website/.test(content.about)) content.about = story.about

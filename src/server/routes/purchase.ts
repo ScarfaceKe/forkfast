@@ -6,7 +6,7 @@ import { ApiError, handleApiError } from '../http/errors'
 import * as purchaseService from '../purchase/service'
 import * as repo from '../purchase/repository'
 import * as demoRepo from '../demo/repository'
-import { DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme } from '../../shared/demo'
+import { DEMO_STYLE_THEME, DEMO_THEMES, demoMenuItems, isLockedTheme } from '../../shared/demo'
 import type { Env } from '../env'
 
 export function createPurchaseRoutes() {
@@ -89,6 +89,72 @@ export function createPublicPurchaseRoutes() {
     const metadata = (body?.metadata && typeof body.metadata === 'object') ? body.metadata as Record<string, unknown> : {}
     await repo.recordEvent(db, previewId, eventType, themeKey, metadata, c.req.header('cf-connecting-ip') ?? null, c.req.header('user-agent') ?? null)
     return jsonOk({ ok: true })
+  })
+  // Demo food checkout: lets a preview visitor add items, remove items and
+  // place a test order. Prices come from the preview menu on the server. No
+  // money is taken and no customer order is stored.
+  routes.post('/demo/:previewId/orders', async (c) => {
+    const db = requireDb(c.env)
+    const previewId = c.req.param('previewId')
+    const preview = await demoRepo.getPreview(db, previewId)
+    if (!preview) throw new ApiError(404, 'not_found', 'Preview not found.')
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null
+    if (!body) throw new ApiError(400, 'bad_request', 'Send a JSON object.')
+
+    let content: { products?: unknown } = {}
+    try { content = JSON.parse(preview.content) } catch {}
+    const menu = demoMenuItems(preview.category, content.products)
+    const byId = new Map(menu.map((item) => [item.id, item]))
+
+    const name = String(body.customerName ?? '').trim().slice(0, 120)
+    const phoneDigits = String(body.customerPhone ?? '').replace(/\D/g, '')
+    const phone = phoneDigits.startsWith('0') ? '254' + phoneDigits.slice(1) : phoneDigits.startsWith('254') ? phoneDigits : phoneDigits.length === 9 ? '254' + phoneDigits : phoneDigits
+    if (!name) throw new ApiError(422, 'validation_failed', 'Please enter your name.')
+    if (!/^254[17]\d{8}$/.test(phone)) throw new ApiError(422, 'validation_failed', 'Enter a valid Kenyan mobile number, for example 0712345678.')
+    const fulfilment = body.fulfilment === 'collection' ? 'collection' : 'delivery'
+    const address = fulfilment === 'delivery' ? String(body.deliveryAddress ?? '').trim().slice(0, 400) : ''
+    if (fulfilment === 'delivery' && !address) throw new ApiError(422, 'validation_failed', 'Delivery address is required.')
+
+    const rawItems = Array.isArray(body.items) ? body.items : []
+    if (!rawItems.length) throw new ApiError(422, 'validation_failed', 'Your cart is empty. Add something from the menu.')
+    if (rawItems.length > 50) throw new ApiError(422, 'validation_failed', 'Too many items in one order.')
+
+    const items: { name: string; quantity: number; lineMinor: number }[] = []
+    let subtotalMinor = 0
+    for (const raw of rawItems) {
+      const entry = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+      const item = byId.get(String(entry.menuItemId ?? ''))
+      if (!item) throw new ApiError(422, 'validation_failed', 'One of the menu items is no longer on this demo menu.')
+      const quantity = Number(entry.quantity)
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) throw new ApiError(422, 'validation_failed', 'Quantity must be between 1 and 50.')
+      const lineMinor = item.priceMinor * quantity
+      subtotalMinor += lineMinor
+      items.push({ name: item.name, quantity, lineMinor })
+    }
+
+    // Demo delivery rules match the cart: KSh 100 delivery, free over KSh 1,500.
+    const deliveryFeeMinor = fulfilment === 'delivery' && subtotalMinor < 150000 ? 10000 : 0
+    const totalMinor = subtotalMinor + deliveryFeeMinor
+    const orderNumber = `DEMO-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+    await repo.recordEvent(db, previewId, 'demo_order_placed', preview.theme, { orderNumber, totalMinor, fulfilment }, c.req.header('cf-connecting-ip') ?? null, c.req.header('user-agent') ?? null).catch(() => undefined)
+
+    return jsonOk({
+      demo: true,
+      order: {
+        id: orderNumber,
+        orderNumber,
+        customerName: name,
+        customerPhone: phone,
+        fulfilment,
+        deliveryAddress: address || null,
+        subtotalMinor,
+        deliveryFeeMinor,
+        totalMinor,
+        currency: 'KES',
+        paymentStatus: 'simulated',
+        items,
+      },
+    }, { status: 201 })
   })
   routes.post('/demo/:previewId/checkout', async (c) => {
     const db = requireDb(c.env)

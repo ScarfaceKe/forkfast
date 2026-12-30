@@ -4,6 +4,7 @@ import { runMigrations } from '../src/server/db/migrator'
 import { createTestEnv, executionContext, stubAssets, type TestEnv } from './helpers'
 import { newId, nowIso } from '../src/server/db/client'
 import { generatePreview } from '../src/server/demo/service'
+import { DEMO_CATEGORIES, demoMenuItems } from '../src/shared/demo'
 import worker from '../src/worker'
 
 let context: TestEnv
@@ -202,6 +203,77 @@ describe('demo preview photos and checkout button', () => {
     expect(html).toContain('Soda')
   })
 
+  it('lets every demo category add items, remove items and place a test order', async () => {
+    const db = context.env.DB!
+    for (const category of DEMO_CATEGORIES) {
+      const leadId = await seedLead(category.key)
+      const preview = await generatePreview(db, 'admin', leadId)
+      const html = await (await call(new Request(`https://forkfast.example/demo/${preview.id}`))).text()
+      expect(html, category.key).toContain('id="orderApp"')
+      expect(html, category.key).toContain('Try the real experience')
+      expect(html, category.key).toContain('Add 2 items to cart')
+      expect(html, category.key).toContain('Place test order and pay')
+      expect(html, category.key).toContain('id="tryTwoBtn"')
+      expect(html, category.key).toContain("id:'cartBar'")
+      expect(html, category.key).toContain('var isDemo=true')
+      expect(html, category.key).toContain('removeFromCart')
+      expect(html, category.key).toContain('Demo M-Pesa receipt')
+      expect(html, category.key).not.toContain('Ordering and payments are disabled')
+      expect(html, category.key).toContain('"id":"demo-1"')
+
+      const content = JSON.parse(preview.content) as { products?: unknown }
+      const menu = demoMenuItems(category.key, content.products)
+      expect(menu.length, category.key).toBeGreaterThan(1)
+      const items = [
+        { menuItemId: menu[0].id, quantity: 2, variants: [], extras: [] },
+        { menuItemId: menu[1].id, quantity: 1, variants: [], extras: [] },
+      ]
+      const response = await call(
+        new Request(`https://forkfast.example/api/public/demo/${preview.id}/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerName: 'Test Customer', customerPhone: '0712345678', fulfilment: 'collection', items }),
+        }),
+      )
+      expect(response.status, category.key).toBe(201)
+      const body = await response.json() as any
+      expect(body.ok, category.key).toBe(true)
+      expect(body.data.demo).toBe(true)
+      expect(body.data.order.orderNumber).toMatch(/^DEMO-/)
+      expect(body.data.order.subtotalMinor).toBe(menu[0].priceMinor * 2 + menu[1].priceMinor)
+      expect(body.data.order.deliveryFeeMinor).toBe(0)
+      expect(body.data.order.totalMinor).toBe(body.data.order.subtotalMinor)
+      expect(body.data.order.items).toHaveLength(2)
+      expect(body.data.order.paymentStatus).toBe('simulated')
+    }
+
+    // Delivery adds KSh 100 under KSh 1,500 and is free at KSh 1,500 or more.
+    const leadId = await seedLead('burger')
+    const preview = await generatePreview(db, 'admin', leadId)
+    const order = (body: Record<string, unknown>) => call(
+      new Request(`https://forkfast.example/api/public/demo/${preview.id}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+    const small = await order({ customerName: 'Jane Wanjiku', customerPhone: '254712345678', fulfilment: 'delivery', deliveryAddress: 'Westlands, Nairobi', items: [{ menuItemId: 'demo-1', quantity: 1 }] })
+    expect(small.status).toBe(201)
+    const smallBody = await small.json() as any
+    expect(smallBody.data.order.subtotalMinor).toBe(65000)
+    expect(smallBody.data.order.deliveryFeeMinor).toBe(10000)
+    expect(smallBody.data.order.totalMinor).toBe(75000)
+    const free = await order({ customerName: 'Jane Wanjiku', customerPhone: '254712345678', fulfilment: 'delivery', deliveryAddress: 'Westlands, Nairobi', items: [{ menuItemId: 'demo-1', quantity: 3 }] })
+    expect((await free.json() as any).data.order.deliveryFeeMinor).toBe(0)
+
+    // Bad input is rejected, so the test checkout behaves like a real one.
+    expect((await order({ customerName: '', customerPhone: '0712345678', fulfilment: 'collection', items: [{ menuItemId: 'demo-1', quantity: 1 }] })).status).toBe(422)
+    expect((await order({ customerName: 'Jane', customerPhone: '12345', fulfilment: 'collection', items: [{ menuItemId: 'demo-1', quantity: 1 }] })).status).toBe(422)
+    expect((await order({ customerName: 'Jane', customerPhone: '0712345678', fulfilment: 'delivery', deliveryAddress: '', items: [{ menuItemId: 'demo-1', quantity: 1 }] })).status).toBe(422)
+    expect((await order({ customerName: 'Jane', customerPhone: '0712345678', fulfilment: 'collection', items: [] })).status).toBe(422)
+    expect((await order({ customerName: 'Jane', customerPhone: '0712345678', fulfilment: 'collection', items: [{ menuItemId: 'not-on-menu', quantity: 1 }] })).status).toBe(422)
+  })
+
   it('maps mixed-menu product names to photos without keyword matching', async () => {
     const db = context.env.DB!
     const leadId = await seedLead('restaurant')
@@ -225,5 +297,17 @@ describe('demo preview photos and checkout button', () => {
     expect(html).toContain('/images/photos/chicken-shawarma.webp')
     expect(html).toContain('/images/photos/cake.webp')
     expect(html).toContain('Do you want this website for your business?')
+    // Unpriced preview products still get a demo price, so the cart works.
+    expect(html).toContain('id="orderApp"')
+    expect(html).toContain('id="tryTwoBtn"')
+    expect(html).toContain('KSh 650')
+    const orderResponse = await call(
+      new Request(`https://forkfast.example/api/public/demo/${preview.id}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customerName: 'Test Customer', customerPhone: '0712345678', fulfilment: 'collection', items: [{ menuItemId: 'demo-1', quantity: 1 }] }),
+      }),
+    )
+    expect(orderResponse.status).toBe(201)
   })
 })

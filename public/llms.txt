@@ -1,0 +1,25 @@
+# My Restaurant
+
+> My Restaurant builds professional restaurant websites with online ordering for food businesses in Kenya. Customers browse the menu and place orders online. Payments use M-Pesa.
+
+My Restaurant is a service that creates and hosts online ordering websites for food businesses in Kenya. Each website includes a menu, cart, checkout, and M-Pesa payment support. Setup is KSh 5,000 plus KSh 5,000 per month, or KSh 30,000 for lifetime access. Lifetime maintenance is KSh 500 per request.
+
+## Key pages
+
+- [Home](https://myrestaurant.cc.cd/): overview, pricing, and demos
+- [Burger demo](https://myrestaurant.cc.cd/demo/category/burger): interactive demo for a burger restaurant
+- [Pizza demo](https://myrestaurant.cc.cd/demo/category/pizza): interactive demo for a pizza restaurant
+- [Chicken demo](https://myrestaurant.cc.cd/demo/category/chicken): interactive demo for a chicken restaurant
+- [Shawarma demo](https://myrestaurant.cc.cd/demo/category/shawarma): interactive demo for a shawarma shop
+- [Nyama choma demo](https://myrestaurant.cc.cd/demo/category/nyama-choma): interactive demo for a nyama choma restaurant
+- [Fish demo](https://myrestaurant.cc.cd/demo/category/fish): interactive demo for a fish and seafood restaurant
+- [Restaurant demo](https://myrestaurant.cc.cd/demo/category/restaurant): interactive demo for a general restaurant
+- [Bakery demo](https://myrestaurant.cc.cd/demo/category/bakery): interactive demo for a bakery
+- [Cake studio demo](https://myrestaurant.cc.cd/demo/category/cake-studio): interactive demo for a cake studio
+- [Pastry demo](https://myrestaurant.cc.cd/demo/category/pastry): interactive demo for a pastry shop
+- [Cafe demo](https://myrestaurant.cc.cd/demo/category/cafe): interactive demo for a cafe
+
+## Contact
+
+- WhatsApp and phone: +254 740 413 458
+- Website: https://myrestaurant.cc.cd/

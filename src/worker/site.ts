@@ -102,7 +102,8 @@ a,button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:20px;letter-spacing:-.02em;color:inherit;text-decoration:none;min-width:0}
 .brand span{overflow-wrap:anywhere}
 .mark{width:32px;height:32px;flex:none}
-.preview-pill,.top-link{border:1.5px solid rgba(255,255,255,.55);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--on-forest-muted);text-decoration:none;white-space:nowrap;flex:none}
+.preview-pill,.top-link{border:1.5px solid rgba(255,255,255,.55);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--on-forest-muted);text-decoration:none;white-space:nowrap;flex:none;background:transparent;font-family:inherit;line-height:1.25;cursor:pointer}
+button.top-link:hover,.top-link:hover{border-color:#fff;color:#fff}
 .preview-banner{background:var(--sun);color:var(--ink);font-size:13px;font-weight:600;padding:8px 0;text-align:center}
 .hero{background:var(--forest);color:#fff;overflow:hidden}
 .hero-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:clamp(24px,5vw,64px);align-items:center;padding-top:clamp(40px,6vw,72px);padding-bottom:clamp(40px,6vw,72px)}

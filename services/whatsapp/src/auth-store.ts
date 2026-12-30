@@ -39,7 +39,7 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
     if (cache.has(k)) return cache.get(k)
     let blob: string | null = null
     try {
-      const res = await client.get('/api/internal/whatsapp/auth/get', { key: k })
+      const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: k })
       blob = (res && typeof res.value === 'string') ? res.value : null
     } catch {
       blob = null
@@ -63,13 +63,13 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
     const json = JSON.stringify(v, BufferJSON.replacer)
     const blob = encrypt(json, key)
     cache.set(k, v)
-    await client.push('/api/internal/whatsapp/auth/set', { key: k, value: blob })
+    await client.push('/api/internal/whatsapp/events/auth/set', { key: k, value: blob })
   }
 
   const deleteData = async (k: string): Promise<void> => {
     cache.delete(k)
     cache.set(k, null)
-    await client.push('/api/internal/whatsapp/auth/delete', { key: k })
+    await client.push('/api/internal/whatsapp/events/auth/delete', { key: k })
   }
 
   let creds: AuthenticationCreds = (await readData('creds') as AuthenticationCreds | null) ?? initAuthCreds()
@@ -102,7 +102,7 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
     saveCreds,
     clear: async () => {
       cache.clear()
-      await client.push('/api/internal/whatsapp/auth/clear', {})
+      await client.push('/api/internal/whatsapp/events/auth/clear', {})
     },
   }
 }

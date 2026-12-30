@@ -72,7 +72,7 @@ app.post('/send', async (req, res) => {
   const auth = req.headers.authorization ?? ''
   if (auth !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' })
   // signature check
-  const sig = String(req.headers['x-forkfast-signature'] ?? '')
+  const sig = String(req.headers['x-my-restaurant-signature'] ?? req.headers['x-forkfast-signature'] ?? '')
   const raw = JSON.stringify(req.body)
   const { createHmac } = await import('node:crypto')
   const expected = createHmac('sha256', secret).update(raw).digest('hex')

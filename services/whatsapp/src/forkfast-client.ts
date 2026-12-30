@@ -20,8 +20,8 @@ export class ForkfastClient {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.config.serviceSecret}`,
-        'X-Forkfast-Signature': signature,
-        'X-Forkfast-Timestamp': String(Date.now()),
+        'X-My-Restaurant-Signature': signature,
+        'X-My-Restaurant-Timestamp': String(Date.now()),
       },
       body: raw,
       signal: AbortSignal.timeout(15_000),

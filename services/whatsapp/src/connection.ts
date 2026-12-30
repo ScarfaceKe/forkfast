@@ -1,7 +1,6 @@
 import {
   makeWASocket,
   DisconnectReason,
-  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   type WASocket,
   type WAMessage,
@@ -69,7 +68,10 @@ export class ConnectionManager {
     this.state.status = 'initialising'
     await this.pushState()
     this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
-    const { version } = await fetchLatestBaileysVersion()
+    // Use the Baileys version shipped with this service instead of fetching the
+    // latest one from GitHub at runtime. The network fetch could hang on Render
+    // and leave connect/pairing requests loading indefinitely.
+    const version: [number, number, number] = [2, 3000, 1058448691]
     this.sock = makeWASocket({
       version,
       auth: { creds: this.auth.state.creds, keys: makeCacheableSignalKeyStore(this.auth.state.keys, this.logger) },
@@ -154,6 +156,7 @@ export class ConnectionManager {
 
         // Don't auto-reconnect during active pairing attempt
         if (this.pairingInProgress) {
+          this.sock = null
           this.state.status = 'disconnected'
           this.state.lastError = this.state.lastError ?? 'Disconnected during pairing.'
           await this.pushState()
@@ -286,7 +289,10 @@ export class ConnectionManager {
       if (!this.sock) throw new Error('Socket not available after start.')
 
       const sock = this.sock as WASocket
-      const code = await sock.requestPairingCode(normalised)
+      const code = await Promise.race([
+        sock.requestPairingCode(normalised),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code in time.')), 20_000)),
+      ])
       this.state.pairingCode = code
       this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
       this.state.qrCode = null

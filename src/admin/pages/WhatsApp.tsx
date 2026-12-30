@@ -150,7 +150,12 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
     setError(null)
     const res = await adminPost('/api/admin/whatsapp/service/connect', {})
     if (!res.ok) setError(res.message)
-    await load()
+    // The QR code is pushed by the service a moment after connect returns, so
+    // poll briefly to surface it instead of requiring a manual refresh.
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await load()
+    }
     setServiceBusy(false)
   }
   const serviceDisconnect = async () => {

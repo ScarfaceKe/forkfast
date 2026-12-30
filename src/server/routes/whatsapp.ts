@@ -316,6 +316,7 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
         method,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(30_000),
       })
       const data = await res.json().catch(() => null)
       return { ok: res.ok, status: res.status, data }

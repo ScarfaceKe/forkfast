@@ -24,6 +24,7 @@ export class ForkfastClient {
         'X-Forkfast-Timestamp': String(Date.now()),
       },
       body: raw,
+      signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) {
       const text = await res.text().catch(() => '')

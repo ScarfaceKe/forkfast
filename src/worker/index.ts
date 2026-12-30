@@ -5,6 +5,7 @@ import { readConfig } from '../server/config'
 import { newId, nowIso } from '../server/db/client'
 import { generatePreview, approvePreview } from '../server/demo/service'
 import { DEMO_CATEGORIES, DEMO_STORY, recommendedTheme, resolveDemoProducts, type DemoCategoryKey } from '../shared/demo'
+import { INDEXNOW_KEY, pingIndexNow } from '../shared/indexnow'
 import { recordAudit } from '../server/audit/log'
 import { ensureSchema, getMigrationStatus } from '../server/db/migrator'
 import { runDueJobs } from '../server/jobs/handlers'
@@ -345,8 +346,6 @@ app.get('/sitemap.xml', (c) => {
 
 // IndexNow: serves the verification key file for any host and exposes an endpoint
 // that pings Bing (and other IndexNow engines) with changed URLs.
-const INDEXNOW_KEY = '1234567890abcdef1234567890abcdef'
-
 app.get(`/${INDEXNOW_KEY}.txt`, (c) => {
   return c.text(INDEXNOW_KEY, 200, { 'Content-Type': 'text/plain; charset=utf-8' })
 })
@@ -481,6 +480,24 @@ export default {
         await ensureRenewalCycleQueued(db)
       } catch {
         // A renewal enqueue failure must not fail the scheduled handler.
+      }
+      // Ping IndexNow at most once per day for the marketing site URLs.
+      try {
+        const today = new Date().toISOString().slice(0, 10)
+        const row = await db.prepare("SELECT value FROM system_settings WHERE key = 'indexnow_last_ping'").first<{ value: string }>()
+        let last = ''
+        try { last = row ? (JSON.parse(row.value)?.date ?? '') : '' } catch {}
+        if (last !== today) {
+          const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '')
+          if (origin) {
+            const urls = [`${origin}/`]
+            // Fire and forget; do not block the cron tick.
+            pingIndexNow(origin, urls).catch(() => {})
+            await db.prepare("INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('indexnow_last_ping', ?, ?, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(JSON.stringify({ date: today }), nowIso()).run()
+          }
+        }
+      } catch {
+        // IndexNow ping failure must not fail the scheduled handler.
       }
     } catch (error) {
       // Log error but don't crash the scheduled handler

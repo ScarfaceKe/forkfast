@@ -4,6 +4,7 @@ import { requireDb, nowIso, run } from '../db/client'
 import { jsonOk } from '../http/responses'
 import { ApiError, handleApiError } from '../http/errors'
 import * as customerRepo from '../customers/repository'
+import { pingIndexNow } from '../../shared/indexnow'
 import * as customerService from '../customers/service'
 import { recordAudit } from '../audit/log'
 import { enqueueJob } from '../jobs/queue'
@@ -204,6 +205,8 @@ export function createCustomerRoutes() {
       sslStatus: website.customDomain && (website.domainStatus === 'verified' || website.domainStatus === 'active') ? 'active' : website.sslStatus,
     })
     await customerRepo.updateWebsiteStatus(db, website.id, 'live', 'Admin approved launch', admin.id)
+    // Notify search engines that the new live site is available.
+    pingIndexNow(productionUrl, [productionUrl]).catch(() => {})
     await recordAudit(db, {
       action: 'customer.website_launched',
       actor: { id: admin.id, email: admin.email },

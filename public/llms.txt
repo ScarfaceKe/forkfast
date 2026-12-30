@@ -19,6 +19,30 @@ My Restaurant is a service that creates and hosts online ordering websites for f
 - [Pastry demo](https://myrestaurant.cc.cd/demo/category/pastry): interactive demo for a pastry shop
 - [Cafe demo](https://myrestaurant.cc.cd/demo/category/cafe): interactive demo for a cafe
 
+## Landing pages
+
+- [Restaurant website in Kenya](https://myrestaurant.cc.cd/restaurant-website-kenya/): overview of restaurant websites with online ordering
+- [Restaurant website cost in Kenya](https://myrestaurant.cc.cd/restaurant-website-cost-kenya/): pricing for restaurant websites
+- [Online ordering system in Kenya](https://myrestaurant.cc.cd/online-ordering-system-kenya/): online ordering features and pricing
+
+## Blog and guides
+
+- [How to get a restaurant website in Kenya](https://myrestaurant.cc.cd/blog/how-to-get-restaurant-website-kenya/)
+- [Best online ordering system for restaurants in Kenya](https://myrestaurant.cc.cd/blog/best-online-ordering-system-kenya/)
+- [Why your restaurant needs a website in Kenya](https://myrestaurant.cc.cd/blog/why-restaurant-needs-website-kenya/)
+- [Restaurant website cost in Kenya](https://myrestaurant.cc.cd/blog/restaurant-website-cost-kenya/)
+- [M-Pesa online ordering for restaurants in Kenya](https://myrestaurant.cc.cd/blog/mpesa-online-ordering-restaurants-kenya/)
+- [Increase restaurant sales online in Kenya](https://myrestaurant.cc.cd/blog/increase-restaurant-sales-online-kenya/)
+- [Restaurant website design in Kenya](https://myrestaurant.cc.cd/blog/restaurant-website-design-kenya/)
+- [Restaurant delivery and ordering system in Kenya](https://myrestaurant.cc.cd/blog/restaurant-delivery-ordering-system-kenya/)
+- [Take food orders online in Kenya](https://myrestaurant.cc.cd/blog/take-food-orders-online-kenya/)
+- [Online restaurant menu in Kenya](https://myrestaurant.cc.cd/blog/restaurant-menu-online-kenya/)
+- [Small restaurant website in Kenya on a budget](https://myrestaurant.cc.cd/blog/small-restaurant-website-kenya/)
+- [Rank your restaurant on Google in Kenya](https://myrestaurant.cc.cd/blog/rank-restaurant-google-kenya/)
+- [Monthly vs lifetime restaurant website plan in Kenya](https://myrestaurant.cc.cd/blog/monthly-vs-lifetime-restaurant-website-kenya/)
+- [Blog index](https://myrestaurant.cc.cd/blog/)
+- [RSS feed](https://myrestaurant.cc.cd/blog/rss.xml)
+
 ## Contact
 
 - WhatsApp and phone: +254 740 413 458

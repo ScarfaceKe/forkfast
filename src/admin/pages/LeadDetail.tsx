@@ -144,6 +144,7 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
 
   const savePermission = async () => {
     setPermissionError(null)
+    setBusy(true)
     const result = await adminPost(`/api/admin/leads/${lead.id}/permission`, {
       status: permissionStatus,
       channels: permissionChannels,
@@ -154,10 +155,12 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
     })
     if (!result.ok) {
       setPermissionError(result.message)
+      setBusy(false)
       return
     }
     setPermissionOpen(false)
     reload()
+    setBusy(false)
   }
 
   const addNote = async () => {
@@ -167,6 +170,7 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
     setNoteBusy(false)
     if (!result.ok) {
       setPermissionError(result.message)
+      setBusy(false)
       return
     }
     setNote('')
@@ -439,7 +443,7 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
               Permission was withdrawn
             </label>
             <div className="flex justify-end">
-              <Button onClick={() => void savePermission()}>
+              <Button loading={busy} onClick={() => void savePermission()}>
                 <ShieldCheck className="size-3.5" aria-hidden /> Save permission
               </Button>
             </div>

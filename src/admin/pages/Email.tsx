@@ -100,9 +100,11 @@ function DraftEditor({
   }
 
   const loadChecks = async () => {
+    setBusy(true)
     const result = await adminGet<{ eligibility: SendEligibility }>(`/api/admin/email/messages/${draft.id}`)
     if (result.ok) setEligibility(result.data.eligibility)
     else setMessage(result.message)
+    setBusy(false)
   }
 
   return (
@@ -151,16 +153,19 @@ function DraftEditor({
             </Button>
           </>
         )}
-                      <Button variant="secondary" onClick={() => void loadChecks()}>
+                      <Button variant="secondary" loading={busy} onClick={() => void loadChecks()}>
           Check send conditions
         </Button>
         <Button
           variant="secondary"
+          loading={busy}
           onClick={async () => {
+            setBusy(true)
             const result = await adminGet<{ html: string; eligibility: SendEligibility }>(`/api/admin/email/messages/${draft.id}/preview`)
-            if (!result.ok) return setMessage(result.message)
+            if (!result.ok) { setBusy(false); return setMessage(result.message) }
             setPreview(result.data.html)
             setEligibility(result.data.eligibility)
+            setBusy(false)
           }}
         >
           Preview
@@ -201,7 +206,7 @@ function DraftEditor({
               className="mt-1 h-9 w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-[13px]"
             />
           </label>
-          <Button variant="secondary" disabled={reason.trim().length < 3} onClick={() => void act(() => adminPost(`/api/admin/email/messages/${draft.id}/reject`, { reason }), 'Draft rejected.', 'rejected')}>
+          <Button variant="secondary" disabled={reason.trim().length < 3} loading={busy} onClick={() => void act(() => adminPost(`/api/admin/email/messages/${draft.id}/reject`, { reason }), 'Draft rejected.', 'rejected')}>
             Reject
           </Button>
         </div>
@@ -253,34 +258,42 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
 
   const submitFollowup = async () => {
     if (!conversation) return
+    setBusy(true)
     const result = await adminPost(`/api/admin/email/conversations/${conversation.id}/followups`, { body: followBody })
     if (!result.ok) return setMessage(result.message)
     setMessage('Follow-up draft created. It needs approval before it is scheduled.')
     setFollowBody('')
     detail.reload()
     onChanged()
+    setBusy(false)
   }
 
   const simple = async (path: string, success: string) => {
+    setBusy(true)
     const result = await adminPost(path)
     if (!result.ok) return setMessage(result.message)
     setMessage(success)
     detail.reload()
     onChanged()
+    setBusy(false)
   }
 
   const archive = async () => {
+    setBusy(true)
     const result = await adminPost(`/api/admin/email/conversations/${conversationId}/archive`)
-    if (!result.ok) return setMessage(result.message)
+    if (!result.ok) { setBusy(false); return setMessage(result.message) }
     detail.reload()
     onChanged()
+    setBusy(false)
   }
 
   const reopen = async () => {
+    setBusy(true)
     const result = await adminPost(`/api/admin/email/conversations/${conversationId}/reopen`)
-    if (!result.ok) return setMessage(result.message)
+    if (!result.ok) { setBusy(false); return setMessage(result.message) }
     detail.reload()
     onChanged()
+    setBusy(false)
   }
 
   return (
@@ -290,15 +303,15 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
       action={
         conversation ? (
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={() => void simple(`/api/admin/email/conversations/${conversationId}/read`, 'Marked read.')}>
+            <Button variant="ghost" loading={busy} onClick={() => void simple(`/api/admin/email/conversations/${conversationId}/read`, 'Marked read.')}>
               Mark read
             </Button>
             {conversation.status === 'archived' ? (
-              <Button variant="secondary" onClick={() => void reopen()}>
+              <Button variant="secondary" loading={busy} onClick={() => void reopen()}>
                 Reopen
               </Button>
             ) : (
-              <Button variant="secondary" onClick={() => void archive()}>
+              <Button variant="secondary" loading={busy} onClick={() => void archive()}>
                 Archive
               </Button>
             )}
@@ -347,7 +360,7 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
                 {entry.error && <p className="mt-1 text-[12px] text-red-600">{entry.error}</p>}
                 {entry.direction === 'inbound' && canWrite && (
                   <div className="mt-2">
-                    <Button variant="secondary" onClick={async () => { const r = await adminGet<{ suggestion: string }>(`/api/admin/email/messages/${entry.id}/reply-suggestion`); if (!r.ok) return setMessage(r.message); setBody(r.data.suggestion) }}>Suggest a reply</Button>
+                    <Button variant="secondary" loading={busy} onClick={async () => { setBusy(true); const r = await adminGet<{ suggestion: string }>(`/api/admin/email/messages/${entry.id}/reply-suggestion`); if (!r.ok) { setBusy(false); return setMessage(r.message) }; setBody(r.data.suggestion); setBusy(false) }}>Suggest a reply</Button>
                   </div>
                 )}
               </li>
@@ -385,14 +398,17 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
                 </Button>
                 <Button
                   variant="ghost"
+                  loading={busy}
                   onClick={async () => {
+                    setBusy(true)
                     const result = await adminPost(`/api/admin/email/drafts/from-research`, {
                       leadId: conversation.leadId,
                       contactEmail: conversation.contactEmail,
                     })
-                    if (!result.ok) return setMessage(result.message)
+                    if (!result.ok) { setBusy(false); return setMessage(result.message) }
                     setMessage('Draft prepared from the approved research report. Review it before approval.')
                     onChanged()
+                    setBusy(false)
                   }}
                 >
                   Draft from approved research
@@ -407,12 +423,15 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
                 />
                 <Button
                   variant="secondary"
-                  disabled={note.trim().length < 2}
+                  disabled={note.trim().length < 2 || busy}
+                  loading={busy}
                   onClick={async () => {
+                    setBusy(true)
                     const result = await adminPost(`/api/admin/email/conversations/${conversation.id}/notes`, { body: note })
-                    if (!result.ok) return setMessage(result.message)
+                    if (!result.ok) { setBusy(false); return setMessage(result.message) }
                     setNote('')
                     detail.reload()
+                    setBusy(false)
                   }}
                 >
                   Add note
@@ -453,7 +472,7 @@ function ConversationPanel({ conversationId, canWrite, onChanged }: { conversati
                   placeholder="Follow-up draft. Weekdays only, 08:00–18:00 East Africa Time, at least 48 hours apart."
                   className="w-full rounded-lg border border-zinc-300 p-2.5 text-[13px]"
                 />
-                <Button variant="secondary" disabled={followBody.trim().length < 10} onClick={() => void submitFollowup()}>
+                <Button variant="secondary" disabled={followBody.trim().length < 10 || busy} loading={busy} onClick={() => void submitFollowup()}>
                   Create follow-up draft
                 </Button>
               </div>
@@ -471,22 +490,27 @@ function SettingsTab({ data, canWrite, onChanged }: { data: EmailSettingsRespons
   const update = (key: string, value: unknown) => setForm((current) => ({ ...current, [key]: value }) as typeof current)
   const [message, setMessage] = useState('')
   const [suppressionEmail, setSuppressionEmail] = useState('')
+  const [busy, setBusy] = useState(false)
   const suppressions = useAdminQuery<{ suppressions: { id: string; email: string; reason: string; createdAt: string }[] }>('/api/admin/email/suppressions')
 
   useEffect(() => setForm(data.settings), [data.settings.updatedAt, data.settings])
 
   const save = async () => {
+    setBusy(true)
     const result = await adminPut('/api/admin/email/settings', form)
-    if (!result.ok) return setMessage(result.message)
+    if (!result.ok) { setBusy(false); return setMessage(result.message) }
     setMessage('Email settings saved.')
     onChanged()
+    setBusy(false)
   }
 
   const domain = async (action: 'verify' | 'suspend' | 'reset') => {
+    setBusy(true)
     const result = await adminPost('/api/admin/email/settings/domain', { action })
-    if (!result.ok) return setMessage(result.message)
+    if (!result.ok) { setBusy(false); return setMessage(result.message) }
     setMessage(action === 'verify' ? 'Domain marked verified. Test mode does not check DNS.' : `Domain state changed: ${action}.`)
     onChanged()
+    setBusy(false)
   }
 
   return (
@@ -561,19 +585,19 @@ function SettingsTab({ data, canWrite, onChanged }: { data: EmailSettingsRespons
           </label>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          {canWrite && <Button onClick={() => void save()}>Save settings</Button>}
+          {canWrite && <Button loading={busy} onClick={() => void save()}>Save settings</Button>}
           {canWrite && form.domainStatus !== 'verified' && (
-            <Button variant="secondary" onClick={() => void domain('verify')}>
+            <Button variant="secondary" loading={busy} onClick={() => void domain('verify')}>
               Mark domain verified
             </Button>
           )}
           {canWrite && form.domainStatus === 'verified' && (
-            <Button variant="secondary" onClick={() => void domain('reset')}>
+            <Button variant="secondary" loading={busy} onClick={() => void domain('reset')}>
               Reset to awaiting DNS
             </Button>
           )}
           {canWrite && (
-            <Button variant="ghost" onClick={() => void domain('suspend')}>
+            <Button variant="ghost" loading={busy} onClick={() => void domain('suspend')}>
               Suspend sending
             </Button>
           )}
@@ -623,12 +647,15 @@ function SettingsTab({ data, canWrite, onChanged }: { data: EmailSettingsRespons
             />
             <Button
               variant="secondary"
+              loading={busy}
               onClick={async () => {
+                setBusy(true)
                 const result = await adminPost('/api/admin/email/suppressions', { email: suppressionEmail })
-                if (!result.ok) return setMessage(result.message)
+                if (!result.ok) { setBusy(false); return setMessage(result.message) }
                 setSuppressionEmail('')
                 suppressions.reload()
                 onChanged()
+                setBusy(false)
               }}
             >
               Suppress address
@@ -644,11 +671,14 @@ function SettingsTab({ data, canWrite, onChanged }: { data: EmailSettingsRespons
                 {canWrite && (
                   <Button
                     variant="ghost"
+                    loading={busy}
                     onClick={async () => {
+                      setBusy(true)
                       const result = await adminDelete(`/api/admin/email/suppressions/${row.id}`)
-                      if (!result.ok) return setMessage(result.message)
+                      if (!result.ok) { setBusy(false); return setMessage(result.message) }
                       suppressions.reload()
                       onChanged()
+                      setBusy(false)
                     }}
                   >
                     Remove

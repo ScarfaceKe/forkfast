@@ -1,4 +1,4 @@
-import { DEMO_CATEGORIES, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoMenuItems, demoPhotoForProduct, recommendedTheme, resolveDemoProducts, themeByKey } from '../shared/demo'
+import { DEMO_CATEGORIES, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, demoMenuItems, demoOgImage, demoPhotoForProduct, recommendedTheme, resolveDemoProducts, themeByKey } from '../shared/demo'
 
 export interface SiteProduct {
   name?: string
@@ -51,6 +51,8 @@ export interface SitePageOptions {
   previewId?: string
   orderRef?: string
   origin?: string
+  /** Site-relative path of this page, used for the canonical and share link. */
+  pagePath?: string
   menu?: SiteMenuItem[]
   orderSettings?: SiteOrderSettings
 }
@@ -271,7 +273,10 @@ export function renderSitePage(options: SitePageOptions): string {
     ? content.heroImage
     : (DEMO_HERO_PHOTOS[category as keyof typeof DEMO_HERO_PHOTOS] ?? DEMO_HERO_PHOTOS.restaurant)
   const origin = (options.origin ?? '').replace(/\/+$/, '')
-  const ogImage = heroPhoto.startsWith('http') ? heroPhoto : (origin ? `${origin}${heroPhoto.startsWith('/') ? '' : '/'}${heroPhoto}` : heroPhoto)
+  const customHero = typeof content.heroImage === 'string' ? content.heroImage.trim() : ''
+  const sharePhoto = customHero && !customHero.toLowerCase().endsWith('.webp') ? customHero : demoOgImage(category)
+  const ogImage = sharePhoto.startsWith('http') ? sharePhoto : (origin ? `${origin}${sharePhoto.startsWith('/') ? '' : '/'}${sharePhoto}` : sharePhoto)
+  const pageUrl = origin ? `${origin}${options.pagePath && options.pagePath.startsWith('/') ? options.pagePath : '/'}` : (options.pagePath ?? '')
   const ogDescription = escapeHtml((content.tagline ?? '').trim() || `Order from ${businessName} online.`)
   const storedProducts = Array.isArray(content.products) ? content.products : []
   // Preview pages show the current category menu, and the same priced items
@@ -623,8 +628,8 @@ wa.addEventListener('click',function(){window.mrPlay&&window.mrPlay('websiteEnqu
     : `<title>${safeName}</title>`
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${tabTitle}<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="${theme.primary}">
-<meta name="description" content="${ogDescription}"><meta name="robots" content="index, follow"><link rel="canonical" href="${escapeHtml(origin || '')}/">
-<meta property="og:title" content="${safeName}"><meta property="og:description" content="${ogDescription}"><meta property="og:image" content="${escapeHtml(ogImage)}"><meta property="og:type" content="website"><meta property="og:url" content="${escapeHtml(origin || '')}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${escapeHtml(ogImage)}">
+<meta name="description" content="${ogDescription}"><meta name="robots" content="index, follow"><link rel="canonical" href="${escapeHtml(pageUrl)}">
+<meta property="og:title" content="${safeName}"><meta property="og:description" content="${ogDescription}"><meta property="og:image" content="${escapeHtml(ogImage)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:type" content="website"><meta property="og:url" content="${escapeHtml(pageUrl)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${escapeHtml(ogImage)}">
 <script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"Restaurant","name":businessName,"url":origin||undefined,"description":(content.tagline||`Order from ${businessName} online.`),"image":ogImage,"telephone":phone||undefined,"address":{"@type":"PostalAddress","addressLocality":(typeof content.location === 'string' ? content.location : 'Nairobi'),"addressCountry":"KE"},"servesCuisine":category})}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>

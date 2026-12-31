@@ -191,7 +191,7 @@ app.get('/preview/:leadId', async (c) => {
   if (!lead) return c.text('Preview not found.', 404)
   const safe = (value: string) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   const origin = new URL(c.req.url).origin
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(lead.business_name)} - My Restaurant preview</title><meta property="og:title" content="${safe(lead.business_name)}"><meta property="og:description" content="Preview ordering website for ${safe(lead.business_name)}"><meta property="og:image" content="${origin}/favicon.svg"><meta property="og:type" content="website"><meta property="og:url" content="${origin}/preview/${c.req.param('leadId')}"></head><body style="font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px"><h1>${safe(lead.business_name)}</h1><p>${safe(lead.category ?? 'Food business')} in ${safe(lead.town ?? 'Kenya')}</p><p>This is a preview concept of an online ordering website built for ${safe(lead.business_name)}. Customers could browse the menu and place orders online.</p></body></html>`
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(lead.business_name)} - My Restaurant preview</title><meta property="og:title" content="${safe(lead.business_name)}"><meta property="og:description" content="Preview ordering website for ${safe(lead.business_name)}"><meta property="og:image" content="${origin}/images/og/restaurant.jpg"><meta property="og:type" content="website"><meta property="og:url" content="${origin}/preview/${c.req.param('leadId')}"></head><body style="font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px"><h1>${safe(lead.business_name)}</h1><p>${safe(lead.category ?? 'Food business')} in ${safe(lead.town ?? 'Kenya')}</p><p>This is a preview concept of an online ordering website built for ${safe(lead.business_name)}. Customers could browse the menu and place orders online.</p></body></html>`
   return c.html(html)
 })
 
@@ -223,6 +223,7 @@ app.get('/demo/:previewId', async (c) => {
     themeKey: row.theme,
     previewId: c.req.param('previewId'),
     origin,
+    pagePath: `/demo/${c.req.param('previewId')}`,
   }))
 })
 

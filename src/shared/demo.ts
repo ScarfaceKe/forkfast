@@ -254,6 +254,12 @@ export const DEMO_HERO_PHOTOS: Record<DemoCategoryKey, string> = {
   cafe: '/images/photos/coffee.webp',
 }
 
+/** JPEG share image (1200x630) so WhatsApp and social apps show the link photo. */
+export function demoOgImage(category: string): string {
+  const key = Object.prototype.hasOwnProperty.call(DEMO_HERO_PHOTOS, category) ? category : 'restaurant'
+  return `/images/og/${key}.jpg`
+}
+
 export const DEMO_CATEGORY_PHOTOS: Record<DemoCategoryKey, string[]> = {
   burger: ['/images/photos/burger.webp', '/images/photos/chicken-burger.webp', '/images/photos/fries.webp', '/images/photos/soda.webp', '/images/photos/burger.webp', '/images/photos/veggie-burger.webp', '/images/photos/fries.webp', '/images/photos/wings.webp', '/images/photos/shake.webp', '/images/photos/burger-stack.webp'],
   pizza: ['/images/photos/pizza-margherita.webp', '/images/photos/pizza-pepperoni.webp', '/images/photos/bread.webp', '/images/photos/pizza-board.webp', '/images/photos/pizza-margherita.webp', '/images/photos/wings.webp', '/images/photos/pizza-board.webp', '/images/photos/soda.webp'],

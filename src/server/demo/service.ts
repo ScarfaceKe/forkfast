@@ -1,6 +1,6 @@
 import { getLead } from '../leads/repository'
 import { ApiError } from '../http/errors'
-import { CATEGORY_PRODUCTS, DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme, recommendedTheme, type DemoCategoryKey, type DemoContent, type DemoThemeKey } from '../../shared/demo'
+import { CATEGORY_PRODUCTS, DEMO_HERO_PHOTOS, DEMO_STYLE_THEME, DEMO_THEMES, isLockedTheme, recommendedTheme, type DemoCategoryKey, type DemoContent, type DemoThemeKey } from '../../shared/demo'
 import * as repo from './repository'
 import { nowIso } from '../db/client'
 
@@ -61,7 +61,7 @@ export async function generatePreview(
     businessName,
     category,
     tagline: `Order online from ${businessName}`,
-    heroImage: null,
+    heroImage: DEMO_HERO_PHOTOS[category] ?? DEMO_HERO_PHOTOS.restaurant,
     about: `A preview of an online ordering website for ${businessName}.`,
     products: CATEGORY_PRODUCTS[category].map((p) => ({ ...p })),
     contactPhone: phone,

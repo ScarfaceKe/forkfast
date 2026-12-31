@@ -318,11 +318,27 @@ export class ConnectionManager {
         try { oldSock.end(undefined) } catch {}
       }
 
-      // Start a fresh socket and request the code at once. Waiting for a QR
-      // first made the request slow and let WhatsApp exhaust the QR attempts.
+      // Register the readiness resolver before start so we do not miss the
+      // first QR event that tells us the WhatsApp socket is ready.
+      const readyPromise = new Promise<void>((resolve) => {
+        this.pairingReadyResolve = resolve
+        setTimeout(() => {
+          if (this.pairingReadyResolve === resolve) {
+            this.pairingReadyResolve = null
+            resolve()
+          }
+        }, 12_000)
+      })
+
+      // Start a fresh socket, wait for it to be ready, then request the code.
       await this.start()
 
       if (!this.sock) throw new Error('Socket not available after start.')
+
+      // Requesting the code before the socket is open closes the connection
+      // with error 1006. Wait for the QR-ready signal (or the short timeout).
+      await readyPromise
+      if (!this.sock) throw new Error('Socket closed before the pairing code could be requested.')
 
       const sock = this.sock as WASocket
       const code = await Promise.race([
@@ -343,6 +359,8 @@ export class ConnectionManager {
         this.state.lastError = 'WhatsApp rate-limited pairing requests. Please wait 30-60 minutes before trying again.'
       } else if (msg.includes('not-authorized') || msg.includes('bad-request')) {
         this.state.lastError = 'Phone number not accepted by WhatsApp. Check the number format and try again.'
+      } else if (msg.includes('1006') || msg.includes('Connection Closed') || msg.includes('timed out')) {
+        this.state.lastError = 'WhatsApp closed the connection before sending a code. Wait a minute and try again, or use the QR code.'
       } else {
         this.state.lastError = `Pairing code request failed: ${msg}`
       }

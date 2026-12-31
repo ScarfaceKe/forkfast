@@ -221,9 +221,9 @@ export function generateReplyCandidates(input: {
       push(`Same as I said earlier, ${name}. Setup and monthly stay the same. Let me know if you are ready to start`)
       push(`The price has not changed, ${name}. Say the word and I will get the website ready`)
     } else {
-      push(`Sure, ${name}. Setup is KSh 5,000 and it is KSh 5,000 a month after that, so KSh 10,000 to start (setup plus the first month). That covers the website, your menu and online ordering with M-Pesa.${websiteLine}`)
+      push(`Sure, ${name}. Setup is KSh 5,000 and it is KSh 5,000 a month after that, so KSh 10,000 to start (setup plus the first month). That covers the website, an example menu and online ordering with M-Pesa.${websiteLine}`)
       push(`Setup is KSh 5,000, then KSh 5,000 a month after that. You pay KSh 10,000 to start (setup plus the first month) for the website with online ordering and M-Pesa.${websiteLine}`)
-      push(`It costs KSh 5,000 to set up and KSh 5,000 a month after that. The website includes your menu, online ordering and M-Pesa.${websiteLine}`)
+      push(`It costs KSh 5,000 to set up and KSh 5,000 a month after that. The website includes an example menu, online ordering and M-Pesa.${websiteLine}`)
     }
   } else if (/\b(mpesa|m-pesa|payment)\b/i.test(text)) {
     push(`Yes, M-Pesa is part of the online ordering on the website, ${name}. Customers pay when they order and you receive the money directly.${websiteLine}`)
@@ -242,9 +242,9 @@ export function generateReplyCandidates(input: {
     push(linkAlreadySent ? `It is the same website from my earlier message, ${name}. I am happy to adjust anything you want.` : `Have a look at the website here, ${name}: ${preview}. I can adjust it if needed.`)
     push(linkAlreadySent ? `Same website as before, ${name}. Let me know what you think.` : `This is the website I put together for you, ${name}: ${preview}. Let me know your thoughts.`)
   } else if (/\b(how (does|do|it) work|how work)\b/i.test(text)) {
-    push(`Customers open your website, pick items from your menu and pay with M-Pesa. You get the order and prepare it, ${name}.${websiteLine}`)
-    push(`It is a website with your menu and online ordering, ${name}. Customers choose their food, pay with M-Pesa and you receive the order.${websiteLine}`)
-    push(`Simple: the website shows your menu, customers order and pay with M-Pesa, and you confirm the order, ${name}.${websiteLine}`)
+    push(`Customers open your website, pick items from the menu and pay with M-Pesa. You get the order and prepare it, ${name}.${websiteLine}`)
+    push(`It is a website with a menu and online ordering, ${name}. The menu is an example for now, and we replace it with your real menu when you send it. Customers choose their food, pay with M-Pesa and you receive the order.${websiteLine}`)
+    push(`Simple: the website shows the menu, customers order and pay with M-Pesa, and you confirm the order, ${name}.${websiteLine}`)
   } else if (/\b(not interested|no thanks|no thank you|don't want|do not want)\b/i.test(text)) {
     push(`No problem at all, ${name}. Thanks for your time. I will not message again.`)
     push(`Understood, ${name}. No worries, and I will stop messaging.`)
@@ -333,6 +333,7 @@ export async function generateReplyCandidatesWithAi(
         'You write short WhatsApp reply candidates for My Restaurant, which builds websites with online ordering for food businesses in Kenya. ' +
         'My Restaurant messaged this business first as a sales lead. Never write as if the customer contacted us first. ' +
         'Never call it a demo or a preview. Always call it a website. ' +
+        'The website has an example menu for now, not the customer\'s real menu. Never say the website has their menu. Say example menu. Ask them to send their menu with prices so the real menu can replace it. ' +
         'Pricing is always: setup fee KSh 5,000, then KSh 5,000 monthly, so KSh 10,000 to start (setup plus the first month). The website includes online ordering with M-Pesa. ' +
         'Share the price only when the customer asks about cost or when it has not been shared yet. Never ask the customer for the price again. ' +
         'Never repeat a price, link, question or fact that is already in the conversation history unless the customer asks for it again. ' +
@@ -489,7 +490,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
   if (lead?.town) verifiedFacts.push(`Town: ${lead.town}`)
   if (lead?.county) verifiedFacts.push(`County: ${lead.county}`)
   if (lead?.websiteUrl) verifiedFacts.push(`Website: ${lead.websiteUrl}`)
-  else verifiedFacts.push('Website: none yet. My Restaurant built one for this business.')
+  else verifiedFacts.push('Website: none yet. My Restaurant built one for this business with an example menu.')
   if (lead?.offeringLabels?.length) verifiedFacts.push(`Products/services: ${lead.offeringLabels.join(', ')}`)
   verifiedFacts.push('Pricing: setup fee KSh 5,000, monthly KSh 5,000, KSh 10,000 to start (setup plus first month). Includes online ordering with M-Pesa.')
   const verifiedProducts: { name: string; price?: string }[] = (lead?.offeringLabels ?? []).map((name) => ({ name }))
@@ -683,8 +684,8 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   const label = kind && kind !== 'restaurant' ? `${kind} restaurant` : 'restaurant'
   const noSite = lead.websiteStatus === 'none' || !lead.websiteUrl
   const intro = noSite
-    ? `I came across your ${label}${where} and saw you do not have a website yet. I built one for you with your menu and online ordering that takes M-Pesa`
-    : `I came across your ${label}${where} and built a website for you with your menu and online ordering that takes M-Pesa`
+    ? `I came across your ${label}${where} and saw you do not have a website yet. I built one for you with an example menu and online ordering that takes M-Pesa`
+    : `I came across your ${label}${where} and built a website for you with an example menu and online ordering that takes M-Pesa`
   const variants = [
     `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. Setup is KSh 5,000 and it is KSh 5,000 a month after that. The first payment is KSh 10,000 (setup plus the first month). Have a look and tell me what you think.`,
     `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. It costs KSh 5,000 to set up and KSh 5,000 a month after that. Take a look and let me know what you think.`,

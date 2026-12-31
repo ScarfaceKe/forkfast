@@ -212,8 +212,8 @@ export async function attachPreviewToDrafts(
   const lead = await getLead(db, leadId)
   if (!lead || lead.archivedAt) return { reportDraftsUpdated, communicationDraftsCreated }
 
-  const shortWhatsApp = `Hello ${businessName} team, I put together a website preview for ${businessName} showing how customers could browse your menu and order online: ${url}. Have a look and let me know what you think.`
-  const shortEmail = `Hello ${businessName} team,\n\nI put together a website preview for ${businessName} showing how customers could browse your menu and order online:\n${url}\n\nHave a look and let me know if it is useful. No obligation.\n\nMy Restaurant`
+  const shortWhatsApp = `Hello ${businessName} team, I put together a website for ${businessName} with an example menu and online ordering: ${url}. Have a look and let me know what you think.`
+  const shortEmail = `Hello ${businessName} team,\n\nI put together a website for ${businessName} with an example menu and online ordering:\n${url}\n\nHave a look and let me know if it is useful. No obligation.\n\nMy Restaurant`
 
   // Email draft in the existing email system, only with documented permission.
   const emailAddress = lead.channels.find((channel) => channel.kind === 'email')?.value
@@ -241,7 +241,7 @@ export async function attachPreviewToDrafts(
           const draft = await createEmailDraft(db, 'system', {
             leadId,
             contactEmail: emailAddress,
-            subject: `A website preview for ${businessName}`,
+            subject: `A website for ${businessName}`,
             body: shortEmail,
             aiGenerated: true,
           })
@@ -250,7 +250,7 @@ export async function attachPreviewToDrafts(
             try {
               const approved = await approveEmailMessage(db, 'system', draft.id)
               await queueEmailSend(env, db, 'system', approved.id)
-              const followupBody = `Hi ${businessName} team,\n\nJust checking whether you had a chance to view the website preview: ${url}\n\nHappy to answer any questions. No obligation.\n\nMy Restaurant`
+              const followupBody = `Hi ${businessName} team,\n\nJust checking whether you had a chance to view the website: ${url}\n\nHappy to answer any questions. No obligation.\n\nMy Restaurant`
               for (let i = 0; i < 2; i += 1) {
                 try {
                   const followup = await scheduleEmailFollowup(db, 'system', draft.conversationId, { body: followupBody })

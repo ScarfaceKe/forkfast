@@ -61,7 +61,7 @@ function listPhrase(items: string[]): string {
 }
 
 function previewLine(previewUrl: string | null): string {
-  return previewUrl ? `I built a website for your business with your menu and online ordering that takes M-Pesa: ${previewUrl}` : ''
+  return previewUrl ? `I built a website for your business with an example menu and online ordering that takes M-Pesa: ${previewUrl}` : ''
 }
 
 function markerPhrase(audit: WebsiteAuditDto): string {
@@ -127,7 +127,7 @@ export function buildSalesPlan(audit: WebsiteAuditDto, ctx: SalesContext): Sales
       priority: 'high',
       strategy: 'No website URL was found in the submitted information. Introduce My Restaurant as a way to establish a professional online-ordering presence using the verified name, menu and location. Do not claim the business definitely has no website elsewhere.',
       outreachRecommended: true,
-      introText: `Hello ${name} team,\n\nI came across ${ctx.businessName || name}${where} and saw you do not have a website yet. I built one for you with your menu and online ordering that takes M-Pesa${ctx.previewUrl ? `: ${ctx.previewUrl}` : ''}.\n\nSetup is KSh 5,000 and it is KSh 5,000 a month after that. The first payment is KSh 10,000 (setup plus the first month). Have a look and tell me what you think.\n\n${signOff}`,
+      introText: `Hello ${name} team,\n\nI came across ${ctx.businessName || name}${where} and saw you do not have a website yet. I built one for you with an example menu and online ordering that takes M-Pesa${ctx.previewUrl ? `: ${ctx.previewUrl}` : ''}.\n\nSetup is KSh 5,000 and it is KSh 5,000 a month after that. The first payment is KSh 10,000 (setup plus the first month). Have a look and tell me what you think.\n\n${signOff}`,
     }
   }
 
@@ -159,7 +159,7 @@ export function buildSalesPlan(audit: WebsiteAuditDto, ctx: SalesContext): Sales
       priority: 'high',
       strategy: 'The site is reachable but no cart, checkout or online-ordering wording was observed. Explain the opportunity to add direct menu browsing, cart, checkout and online ordering. Do not claim it lacks anything that was not observed as missing.',
       outreachRecommended: true,
-      introText: `Hello ${name} team,\n\nI had a look at ${domain}${where}. ${saw}, but I could not find a way for customers to add items to a cart and check out online. ${preview} shows how direct online ordering could work with your menu and delivery or collection.\n\nWould you be open to taking a look?\n\n${signOff}`,
+      introText: `Hello ${name} team,\n\nI had a look at ${domain}${where}. ${saw}, but I could not find a way for customers to add items to a cart and check out online. ${preview}. It shows how direct online ordering could work with an example menu and delivery or collection.\n\nWould you be open to taking a look?\n\n${signOff}`,
     }
   }
 
@@ -197,7 +197,7 @@ export function buildSalesPlan(audit: WebsiteAuditDto, ctx: SalesContext): Sales
       : 'The website is reasonably good and no genuine gap was observed. Keep the lead low priority and do not invent weaknesses.',
     outreachRecommended: hasGap,
     introText: hasGap
-      ? `Hello ${name} team,\n\nI had a look at ${domain}${where}. Your site already covers the basics well. ${firstMissing ? `One thing I noticed is ${firstMissing.toLowerCase()}. ` : ''}${preview ? `I built a website with online ordering and M-Pesa that could sit alongside it: ${ctx.previewUrl}` : ''}\n\nNo pressure at all — happy to share more if it is useful.\n\n${signOff}`
+      ? `Hello ${name} team,\n\nI had a look at ${domain}${where}. Your site already covers the basics well. ${firstMissing ? `One thing I noticed is ${firstMissing.toLowerCase()}. ` : ''}${preview ? `I built a website with an example menu, online ordering and M-Pesa that could sit alongside it: ${ctx.previewUrl}` : ''}\n\nNo pressure at all — happy to share more if it is useful.\n\n${signOff}`
       : `Hello ${name} team,\n\nI had a look at ${domain}${where}. Your site already covers the essentials well, so I would not suggest a rebuild or invent problems. If you ever want help with a specific improvement, I am happy to help — no pressure.\n\n${signOff}`,
   }
 }

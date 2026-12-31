@@ -546,15 +546,15 @@ export async function updateMessageStatus(db: D1Database, providerMessageId: str
 export async function updateConnectionFromService(db: D1Database, payload: { status: WhatsAppConnectionStatus; phoneNumber?: string | null; displayName?: string | null; qrCode?: string | null; qrExpiresAt?: string | null; pairingCode?: string | null; pairingCodeExpiresAt?: string | null; lastError?: string | null; reconnectAttempts?: number; lastConnectedAt?: string | null; serviceUrl?: string | null }): Promise<void> {
   await repo.updateConnection(db, {
     status: payload.status,
-    phoneNumber: payload.phoneNumber ?? undefined,
-    displayName: payload.displayName ?? undefined,
-    qrCode: payload.qrCode ?? undefined,
-    qrExpiresAt: payload.qrExpiresAt ?? undefined,
-    pairingCode: payload.pairingCode ?? undefined,
-    pairingCodeExpiresAt: payload.pairingCodeExpiresAt ?? undefined,
-    lastError: payload.lastError ?? undefined,
+    phoneNumber: payload.phoneNumber ?? null,
+    displayName: payload.displayName ?? null,
+    qrCode: payload.qrCode ?? null,
+    qrExpiresAt: payload.qrExpiresAt ?? null,
+    pairingCode: payload.pairingCode ?? null,
+    pairingCodeExpiresAt: payload.pairingCodeExpiresAt ?? null,
+    lastError: payload.lastError ?? null,
     reconnectAttempts: payload.reconnectAttempts ?? undefined,
-    lastConnectedAt: payload.lastConnectedAt ?? undefined,
+    lastConnectedAt: payload.lastConnectedAt ?? null,
     serviceUrl: payload.serviceUrl ?? undefined,
   })
 }

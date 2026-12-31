@@ -163,6 +163,13 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
     return () => clearInterval(timer)
   }, [panel, isConnected])
 
+  // Show a code that is still valid on the server, for example after a reload.
+  useEffect(() => {
+    if (!connection?.pairingCode || !connection.pairingCodeExpiresAt) return
+    const left = Math.max(0, Math.ceil((new Date(connection.pairingCodeExpiresAt).getTime() - Date.now()) / 1000))
+    if (left > 0) { setPairingCode(connection.pairingCode); setCodeSeconds(left) }
+  }, [connection?.pairingCode, connection?.pairingCodeExpiresAt])
+
   const serviceConnect = async () => {
     setServiceBusy(true)
     setError(null)

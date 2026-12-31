@@ -206,7 +206,8 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const showQr = async () => {
     setPanel('qr')
     setPairingCode(null)
-    if (!connection?.qrCode) await serviceConnect()
+    // Always start a fresh connection so the QR is new and valid.
+    await serviceConnect()
   }
 
   const requestPairingCode = async () => {

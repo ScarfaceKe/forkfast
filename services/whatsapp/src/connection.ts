@@ -87,6 +87,13 @@ export class ConnectionManager {
       if (this.sock !== sock) return
       const { connection, lastDisconnect, qr } = update
 
+      // Drop an expired pairing code so the QR code is shown again.
+      if (this.state.pairingCode && this.state.pairingCodeExpiresAt && Date.parse(this.state.pairingCodeExpiresAt) <= Date.now()) {
+        this.state.pairingCode = null
+        this.state.pairingCodeExpiresAt = null
+        this.pairingInProgress = false
+      }
+
       // Only show QR when not actively pairing via phone number
       if (qr && !this.pairingInProgress && !this.state.pairingCode) {
         try {
@@ -345,12 +352,23 @@ export class ConnectionManager {
         sock.requestPairingCode(normalised),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code in time.')), 20_000)),
       ])
+      const expiresAt = Date.now() + 60_000
       this.state.pairingCode = code
-      this.state.pairingCodeExpiresAt = new Date(Date.now() + 60_000).toISOString()
+      this.state.pairingCodeExpiresAt = new Date(expiresAt).toISOString()
       this.state.qrCode = null
       this.state.qrExpiresAt = null
       this.state.status = 'qr_required'
       await this.pushState()
+      // Clear the expired code so the connection can fall back to a QR code.
+      const timer = setTimeout(() => {
+        if (this.state.pairingCode !== code) return
+        if (this.state.pairingCodeExpiresAt && Date.parse(this.state.pairingCodeExpiresAt) > Date.now()) return
+        this.state.pairingCode = null
+        this.state.pairingCodeExpiresAt = null
+        this.pairingInProgress = false
+        this.pushState().catch(() => {})
+      }, 61_000)
+      timer.unref?.()
       return code
     } catch (e: any) {
       this.pairingInProgress = false

@@ -54,9 +54,13 @@ const toDto = (row: SettingsRow): IntelligenceSettingsDto => ({
 })
 
 export async function readIntelligenceSettings(db: D1Database): Promise<IntelligenceSettingsDto> {
-  const now = nowIso()
-  await run(db, "INSERT OR IGNORE INTO intelligence_settings (id, updated_at) VALUES ('default', ?)", now)
-  const row = await first<SettingsRow>(db, "SELECT * FROM intelligence_settings WHERE id = 'default'")
+  let row = await first<SettingsRow>(db, "SELECT * FROM intelligence_settings WHERE id = 'default'")
+  if (!row) {
+    // Seed the default row once. On the common path this function only reads,
+    // so scheduler ticks do not attempt a write on every call.
+    await run(db, "INSERT OR IGNORE INTO intelligence_settings (id, updated_at) VALUES ('default', ?)", nowIso())
+    row = await first<SettingsRow>(db, "SELECT * FROM intelligence_settings WHERE id = 'default'")
+  }
   if (!row) throw new Error('Intelligence settings row is missing.')
   return toDto(row)
 }

@@ -13,7 +13,9 @@ interface AdminEvent {
 }
 
 const SEEN_KEY = 'my-restaurant-admin-seen-notifications'
-const POLL_MS = 20_000
+// Each poll writes an API request metric row and index entry to D1, so keep
+// the interval longer. Focus and page loads still refresh immediately.
+const POLL_MS = 30_000
 
 function loadSeen(): string[] {
   try {

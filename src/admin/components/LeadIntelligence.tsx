@@ -401,7 +401,9 @@ export function LeadIntelligenceView({ leadId, canWrite, compact = false }: { le
       || (data.screenshots.length > 0 && !data.sales)
     ))
     if (!pending) return
-    const timer = window.setInterval(() => void load(true), 4000)
+    // Each poll writes an API request metric row and index entry to D1, so
+    // poll less often. The page also reloads after every admin action.
+    const timer = window.setInterval(() => void load(true), 15000)
     return () => window.clearInterval(timer)
   }, [data, load])
 

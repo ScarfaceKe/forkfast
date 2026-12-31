@@ -142,6 +142,9 @@ export async function recordApiRequest(
   db: D1Database,
   input: { path: string; status: number; durationMs: number },
 ): Promise<void> {
+  // Liveness probes are polled often and must not write on every call: each
+  // recorded request writes the bucket row and its primary key index entry.
+  if (input.path === '/api/health' || input.path === '/api/health/db') return
   try {
     const minute = Math.floor(Date.now() / 60000) * 60000
     const bucket = new Date(minute).toISOString()

@@ -2277,4 +2277,17 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // D1 counts every written row and every index entry changed. No query uses
+  // these two indexes: the API request buckets primary key already starts
+  // with bucket_start, and no audit query filters or sorts by actor_admin_id.
+  // Dropping them lowers writes for every recorded API request and audit row.
+  {
+    version: 34,
+    name: 'd1_write_budget_indexes',
+    statements: [
+      `DROP INDEX IF EXISTS api_request_buckets_start`,
+      `DROP INDEX IF EXISTS audit_log_actor`,
+    ],
+  },
+
 ]

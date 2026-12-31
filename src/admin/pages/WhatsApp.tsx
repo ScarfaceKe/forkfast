@@ -159,7 +159,9 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
 
   useEffect(() => {
     if (!panel || isConnected) return
-    const timer = setInterval(() => { load() }, 3000)
+    // Each poll writes an API request metric row and index entry to D1, so
+    // poll less often while the pairing panel is open.
+    const timer = setInterval(() => { load() }, 10000)
     return () => clearInterval(timer)
   }, [panel, isConnected])
 

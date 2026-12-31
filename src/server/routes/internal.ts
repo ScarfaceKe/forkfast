@@ -89,7 +89,9 @@ internalRoutes.post('/tick', async (c) => {
     } catch {
       // A renewal enqueue failure must not fail the tick response.
     }
-    await recordAudit(db, { action: 'system.tick', metadata: { ...summary, at: nowIso() }, request: c.req.raw })
+    if (summary.claimed > 0) {
+      await recordAudit(db, { action: 'system.tick', metadata: { ...summary, at: nowIso() }, request: c.req.raw })
+    }
 
     const body: TickResponse = summary
     return jsonOk(body)

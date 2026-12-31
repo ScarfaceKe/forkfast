@@ -514,7 +514,11 @@ export default {
       await ensureSchema(db)
       // Run due jobs with a limit of 10, similar to the /tick endpoint
       const summary = await runDueJobs(db, env, { worker: `tick:${crypto.randomUUID().slice(0, 8)}`, limit: 10 })
-      await recordAudit(db, { action: 'system.cron_tick', metadata: { ...summary, at: new Date().toISOString() } })
+      // D1 counts every row and index entry written. Record the tick only when
+      // it claimed work, so idle ticks do not spend the daily write allowance.
+      if (summary.claimed > 0) {
+        await recordAudit(db, { action: 'system.cron_tick', metadata: { ...summary, at: new Date().toISOString() } })
+      }
       // Keep the autonomous engine chain alive: if the engine is enabled and no
       // scheduler job is queued, queue one now.
       try {

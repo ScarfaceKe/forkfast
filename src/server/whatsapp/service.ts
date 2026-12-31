@@ -672,16 +672,23 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
   return { sent: true, messageId: message.id }
 }
 
-export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string): Promise<{ messageId: string; followups: string[]; variant: number }> {
+export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string, options: { place?: string | null } = {}): Promise<{ messageId: string; followups: string[]; variant: number }> {
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const permission = await whatsappPermission(db, leadId)
   if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
   const previewUrl = await previewUrlForLead(env, db, leadId)
-  const place = lead.town || lead.location || ''
+  const place = options.place !== undefined ? (options.place ?? '') : lead.town || lead.location || ''
   const where = place ? ` in ${place}` : ''
-  const kind = (lead.category ?? '').replace(/[_-]+/g, ' ').trim()
-  const label = kind && kind !== 'restaurant' ? `${kind} restaurant` : 'restaurant'
+  const categoryRow = lead.category
+    ? await first<{ label: string }>(db, "SELECT label FROM lead_categories WHERE kind = 'category' AND slug = ?", lead.category)
+    : null
+  const rawKind = (categoryRow?.label ?? (lead.category ?? '').replace(/[_-]+/g, ' ')).trim().toLowerCase()
+  const label = !rawKind || rawKind === 'other food business'
+    ? 'food business'
+    : /restaurant|shop|studio|bakery|caf|business|cupcakes|cakes|pastry|doughnuts|dessert|takeaway|food/.test(rawKind)
+      ? rawKind
+      : `${rawKind} restaurant`
   const noSite = lead.websiteStatus === 'none' || !lead.websiteUrl
   const intro = noSite
     ? `I came across your ${label}${where} and saw you do not have a website yet. I built one for you with an example menu and online ordering that takes M-Pesa`

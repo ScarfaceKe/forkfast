@@ -43,9 +43,9 @@
       "path": "./dist/food_ordering/assets/rolldown-runtime-D3KUYPsf.js"
     },
     {
-      "name": "assets/service-8H-5GI38.js",
+      "name": "assets/service-B53kJ5Jl.js",
       "type": "esm",
-      "path": "./dist/food_ordering/assets/service-8H-5GI38.js"
+      "path": "./dist/food_ordering/assets/service-B53kJ5Jl.js"
     },
     {
       "name": "assets/service-Cit0nxm-.js",
@@ -53,9 +53,9 @@
       "path": "./dist/food_ordering/assets/service-Cit0nxm-.js"
     },
     {
-      "name": "assets/worker-entry-DnzHFvHV.js",
+      "name": "assets/worker-entry-BnNtJOPQ.js",
       "type": "esm",
-      "path": "./dist/food_ordering/assets/worker-entry-DnzHFvHV.js"
+      "path": "./dist/food_ordering/assets/worker-entry-BnNtJOPQ.js"
     }
   ],
   "assetsDirectory": "./dist/client",

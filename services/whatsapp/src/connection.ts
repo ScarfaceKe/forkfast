@@ -96,6 +96,7 @@ export class ConnectionManager {
         }
         this.state.qrExpiresAt = new Date(Date.now() + 60_000).toISOString()
         this.state.status = 'qr_required'
+        this.state.lastError = null
         await this.pushState()
       }
 
@@ -234,6 +235,27 @@ export class ConnectionManager {
     })
   }
 
+  /** Fresh connection start from the admin page: clears old errors and state. */
+  async connect(): Promise<void> {
+    this.state.lastError = null
+    this.pairingInProgress = false
+    if (this.state.status === 'connected' && this.sock) {
+      await this.pushState()
+      return
+    }
+    // Drop any stale unpaired socket so WhatsApp issues a fresh QR code.
+    if (this.sock) {
+      const old = this.sock
+      this.sock = null
+      try { old.end(undefined) } catch {}
+    }
+    this.state.qrCode = null
+    this.state.qrExpiresAt = null
+    this.state.pairingCode = null
+    this.state.pairingCodeExpiresAt = null
+    await this.start()
+  }
+
   async stop(): Promise<void> {
     if (this.sock) {
       try { this.sock.end(undefined) } catch {}
@@ -279,6 +301,7 @@ export class ConnectionManager {
     this.state.qrExpiresAt = null
     this.state.pairingCode = null
     this.state.pairingCodeExpiresAt = null
+    this.state.lastError = null
     this.pairingInProgress = true
 
     try {
@@ -295,24 +318,9 @@ export class ConnectionManager {
         try { oldSock.end(undefined) } catch {}
       }
 
-      // Register readiness resolver before start so a QR event that fires
-      // during start is not missed.
-      const readyPromise = new Promise<void>((resolve) => {
-        this.pairingReadyResolve = resolve
-        setTimeout(() => {
-          if (this.pairingReadyResolve === resolve) {
-            this.pairingReadyResolve = null
-            resolve()
-          }
-        }, 15_000)
-      })
-
-      // Start fresh
+      // Start a fresh socket and request the code at once. Waiting for a QR
+      // first made the request slow and let WhatsApp exhaust the QR attempts.
       await this.start()
-
-      // Wait for the socket to be ready (QR code generated = auth-waiting state)
-      // or timeout after 15 seconds
-      await readyPromise
 
       if (!this.sock) throw new Error('Socket not available after start.')
 

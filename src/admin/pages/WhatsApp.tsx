@@ -112,6 +112,8 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   const [leadId, setLeadId] = useState('')
   const [pairingPhone, setPairingPhone] = useState('')
   const [pairingCode, setPairingCode] = useState<string | null>(null)
+  const [codeSeconds, setCodeSeconds] = useState(0)
+  const [panel, setPanel] = useState<'choose' | 'code' | 'qr' | null>(null)
   const [serviceBusy, setServiceBusy] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [variantStats, setVariantStats] = useState<VariantStat[]>([])
@@ -143,45 +145,76 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
     } finally { setBusy(null) }
   }
 
-  const doConnect = async () => { await load() }
+  const isConnected = connection?.status === 'connected'
+
+  useEffect(() => {
+    if (isConnected) { setPanel(null); setPairingCode(null); setCodeSeconds(0) }
+  }, [isConnected])
+
+  useEffect(() => {
+    if (codeSeconds <= 0) return
+    const timer = setTimeout(() => setCodeSeconds((s) => s - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [codeSeconds])
+
+  useEffect(() => {
+    if (!panel || isConnected) return
+    const timer = setInterval(() => { load() }, 3000)
+    return () => clearInterval(timer)
+  }, [panel, isConnected])
 
   const serviceConnect = async () => {
     setServiceBusy(true)
     setError(null)
+    setPairingCode(null)
+    setCodeSeconds(0)
     const res = await adminPost('/api/admin/whatsapp/service/connect', {})
     if (!res.ok) setError(res.message)
     // The QR code is pushed by the service a moment after connect returns, so
     // poll briefly to surface it instead of requiring a manual refresh.
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1000))
       await load()
     }
     setServiceBusy(false)
   }
+
+  const startConnect = async () => {
+    setPanel('choose')
+    await serviceConnect()
+  }
+
   const serviceDisconnect = async () => {
     setServiceBusy(true)
     setError(null)
     const res = await adminPost('/api/admin/whatsapp/service/disconnect', {})
     if (!res.ok) setError(res.message)
-    await load()
-    setServiceBusy(false)
-  }
-  const serviceLogout = async () => {
-    setServiceBusy(true)
-    setError(null)
-    const res = await adminPost('/api/admin/whatsapp/service/logout', {})
-    if (!res.ok) setError(res.message)
+    setPanel(null)
     setPairingCode(null)
+    setCodeSeconds(0)
     await load()
     setServiceBusy(false)
   }
+
+  const showQr = async () => {
+    setPanel('qr')
+    setPairingCode(null)
+    if (!connection?.qrCode) await serviceConnect()
+  }
+
   const requestPairingCode = async () => {
-    if (!pairingPhone) return
+    const number = pairingPhone.trim()
+    if (!number) return
     setServiceBusy(true)
     setError(null)
-    const res = await adminPost<{ code: string | null }>('/api/admin/whatsapp/service/pairing-code', { phoneNumber: pairingPhone })
-    if (res.ok) setPairingCode(res.data.code)
-    else setError(res.message)
+    setPairingCode(null)
+    const res = await adminPost<{ code: string | null }>('/api/admin/whatsapp/service/pairing-code', { phoneNumber: number })
+    if (res.ok && res.data.code) {
+      setPairingCode(res.data.code)
+      setCodeSeconds(60)
+    } else {
+      setError(res.ok ? 'WhatsApp did not return a code. Try again.' : res.message)
+    }
     await load()
     setServiceBusy(false)
   }
@@ -236,35 +269,78 @@ export function WhatsAppPage({ canWrite }: { canWrite: boolean }) {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">WhatsApp sales assistant</h1>
-      {error && <div className="text-red-600">{error}</div>}
 
-      <section className="rounded border p-4 space-y-2">
-        <h2 className="font-medium">Connection</h2>
-        <p>Status: {connection?.status ?? '—'}</p>
-        <p>Phone: {connection?.phoneNumber ?? '—'}</p>
-        <p>Name: {connection?.displayName ?? '—'}</p>
-        <p>Last connected: {formatDateTime(connection?.lastConnectedAt ?? null, 'Africa/Nairobi')}</p>
-        <p>Last error: {connection?.lastError ?? '—'}</p>
-        {connection?.pairingCode && !connection?.qrCode && (
-          <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{connection.pairingCode}</div>
-        )}
-        {connection?.qrCode && !connection?.pairingCode && <img src={connection.qrCode} alt="QR code" className="w-48 h-48" />}
-        {pairingCode && (
-          <div className="text-lg font-mono tracking-widest bg-blue-50 px-4 py-2 rounded">{pairingCode}</div>
-        )}
-        <div className="flex gap-2 flex-wrap">
-          <button type="button" onClick={doConnect} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Refresh</button>
-          <button type="button" onClick={serviceConnect} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Start connection</button>
-          <button type="button" onClick={serviceDisconnect} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Disconnect</button>
-          <button type="button" onClick={serviceLogout} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50" disabled={serviceBusy}>Logout</button>
+      <section className="rounded border p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <h2 className="font-medium">WhatsApp connection</h2>
+          <span className={`text-sm ${isConnected ? 'text-green-700' : 'text-gray-500'}`}>
+            {isConnected ? 'Connected' : ['initialising', 'connecting', 'reconnecting'].includes(connection?.status ?? '') ? 'Connecting...' : 'Not connected'}
+          </span>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          <input className="border px-2 py-1" placeholder="Phone number (e.g. 0740413458 or 254740413458)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
-          <button type="button" onClick={requestPairingCode} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50" disabled={serviceBusy || !pairingPhone}>Get pairing code</button>
-        </div>
-        <p className="text-xs text-gray-500">Enter your WhatsApp number. You can type it as 0740413458 or 254740413458. Then open WhatsApp on your phone, go to Linked Devices, tap "Link with phone number", and enter the code shown above within 60 seconds.</p>
-        <p className="text-xs text-amber-600">If you see "rate-limited", wait 30-60 minutes before trying again. WhatsApp limits how often pairing codes can be requested.</p>
-        <p className="text-xs text-gray-500">Scan the QR code above, or request a pairing code and enter it in WhatsApp (Linked Devices → Link with phone number). The connection persists across restarts.</p>
+        {error && <div className="text-red-600">{error}</div>}
+        {isConnected ? (
+          <div className="space-y-2">
+            <p>Phone: {connection?.phoneNumber ?? '—'}</p>
+            <p>Name: {connection?.displayName ?? '—'}</p>
+            <p className="text-sm text-gray-500">Last connected: {formatDateTime(connection?.lastConnectedAt ?? null, 'Africa/Nairobi')}</p>
+            <button type="button" onClick={serviceDisconnect} disabled={serviceBusy} className="px-3 py-1 border rounded bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50 inline-flex items-center gap-2">
+              {serviceBusy && <span className="size-3 animate-spin rounded-full border-2 border-gray-500 border-t-transparent" aria-hidden />}
+              Disconnect
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {panel === null ? (
+              <button type="button" onClick={startConnect} disabled={serviceBusy} className="px-5 py-2 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50 inline-flex items-center gap-2">
+                {serviceBusy && <span className="size-3 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden />}
+                Connect
+              </button>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setPanel('code')} className={`px-3 py-2 border rounded cursor-pointer ${panel === 'code' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-100 hover:bg-gray-200'}`}>Use code</button>
+                  <button type="button" onClick={showQr} disabled={serviceBusy} className={`px-3 py-2 border rounded cursor-pointer disabled:opacity-50 ${panel === 'qr' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-100 hover:bg-gray-200'}`}>Use QR code</button>
+                </div>
+
+                {panel === 'code' && (
+                  <div className="space-y-2">
+                    <div className="flex gap-2 flex-wrap items-center">
+                      <input className="border px-2 py-1" placeholder="WhatsApp number (e.g. 0740413458)" value={pairingPhone} onChange={(e) => setPairingPhone(e.target.value)} />
+                      <button type="button" onClick={requestPairingCode} disabled={serviceBusy || !pairingPhone.trim()} className="px-3 py-1 border rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer disabled:opacity-50 inline-flex items-center gap-2">
+                        {serviceBusy && <span className="size-3 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden />}
+                        Get pairing code
+                      </button>
+                    </div>
+                    {pairingCode && codeSeconds > 0 ? (
+                      <div>
+                        <div className="text-3xl font-mono tracking-widest bg-blue-50 px-4 py-3 rounded inline-block">{pairingCode}</div>
+                        <p className="text-sm text-gray-600 mt-1">Enter this code in WhatsApp within {codeSeconds} seconds.</p>
+                      </div>
+                    ) : pairingCode ? (
+                      <p className="text-sm text-amber-700">Code expired. Click Get pairing code again.</p>
+                    ) : (
+                      <p className="text-sm text-gray-600">Enter your WhatsApp number, then click Get pairing code. In WhatsApp, open Linked devices, then Link with phone number.</p>
+                    )}
+                  </div>
+                )}
+
+                {panel === 'qr' && (
+                  <div className="space-y-2">
+                    {connection?.qrCode ? (
+                      <img src={connection.qrCode} alt="WhatsApp QR code" className="w-48 h-48" />
+                    ) : (
+                      <p className="text-sm text-gray-600 inline-flex items-center gap-2">
+                        <span className="size-3 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" aria-hidden /> Loading QR code...
+                      </p>
+                    )}
+                    <p className="text-sm text-gray-600">In WhatsApp, open Linked devices, then Link a device, and scan this QR code.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {!isConnected && connection?.lastError && <p className="text-sm text-amber-700">{connection.lastError}</p>}
       </section>
 
       <section className="rounded border p-4 space-y-2">

@@ -33,7 +33,7 @@ app.get('/status', (_req, res) => res.json({ state: manager.getState() }))
 // connect/start
 app.post('/connect', async (_req, res) => {
   try {
-    await manager.start()
+    await manager.connect()
     res.json({ ok: true, state: manager.getState() })
   } catch (e: any) {
     res.status(500).json({ error: e?.message ?? 'start_failed' })

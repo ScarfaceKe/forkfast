@@ -316,12 +316,12 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
         method,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(45_000),
       })
       const data = await res.json().catch(() => null)
       return { ok: res.ok, status: res.status, data }
     } catch (err) {
-      return { ok: false, status: 502, data: { error: 'service_unreachable', message: String(err) } }
+      return { ok: false, status: 502, data: { error: 'service_unreachable', message: 'The WhatsApp service did not answer in time. Please try again.' } }
     }
   }
 

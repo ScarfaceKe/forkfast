@@ -52,6 +52,10 @@ export class ConnectionManager {
   private lastPairingAttemptAt = 0
   private pairingReadyResolve: (() => void) | null = null
   private pairingReadyPromise: Promise<void> | null = null
+  // Reload auth from remote storage only after it was cleared or on first use.
+  private authStale = false
+  private pendingCredsSave: Promise<void> | null = null
+  private events: Array<{ t: string; msg: string; data?: unknown }> = []
 
   constructor(config: ServiceConfig, client: ForkfastClient, push: (path: string, body: unknown) => Promise<void>, onInbound: (msg: WAMessage) => Promise<void>, onStatusUpdate: (id: string, status: string, ts?: string) => Promise<void>) {
     this.config = config
@@ -63,11 +67,23 @@ export class ConnectionManager {
 
   getState(): ConnectionState { return { ...this.state } }
 
+  getEvents(): Array<{ t: string; msg: string; data?: unknown }> { return [...this.events] }
+
+  private logEvent(msg: string, data?: unknown): void {
+    this.events.push({ t: new Date().toISOString(), msg, data })
+    if (this.events.length > 300) this.events.shift()
+    this.logger.info({ data }, msg)
+  }
+
   async start(): Promise<void> {
     if (this.sock) return
+    this.logEvent('start')
     this.state.status = 'initialising'
     await this.pushState()
-    this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
+    if (this.authStale || !this.auth) {
+      this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
+      this.authStale = false
+    }
     // Use the Baileys version shipped with this service instead of fetching the
     // latest one from GitHub at runtime. The network fetch could hang on Render
     // and leave connect/pairing requests loading indefinitely.
@@ -81,11 +97,20 @@ export class ConnectionManager {
     })
     this.sock = sock
 
-    sock.ev.on('creds.update', () => { if (this.sock !== sock) return; this.auth?.saveCreds().catch((e) => this.logger.error(e)) })
+    sock.ev.on('creds.update', () => {
+      if (this.sock !== sock) return
+      const registered = Boolean((this.auth?.state.creds as any)?.registered)
+      this.logEvent('creds.update', { registered })
+      const save = this.auth?.saveCreds().catch((e) => this.logger.error(e))
+      if (save) this.pendingCredsSave = save.then(() => undefined, () => undefined)
+    })
 
     sock.ev.on('connection.update', async (update) => {
       if (this.sock !== sock) return
       const { connection, lastDisconnect, qr } = update
+      const updateStatusCode = (lastDisconnect?.error as any)?.output?.statusCode
+      const updateErrorMsg = lastDisconnect?.error?.message ?? ''
+      this.logEvent('connection.update', { connection: connection ?? null, hasQr: Boolean(qr), statusCode: updateStatusCode ?? null, errorMsg: updateErrorMsg || null, pairingInProgress: this.pairingInProgress, hasCode: Boolean(this.state.pairingCode) })
 
       // Drop an expired pairing code so the QR code is shown again.
       if (this.state.pairingCode && this.state.pairingCodeExpiresAt && Date.parse(this.state.pairingCodeExpiresAt) <= Date.now()) {
@@ -114,6 +139,7 @@ export class ConnectionManager {
       }
 
       if (connection === 'open') {
+        this.logEvent('open', { userId: this.sock?.user?.id ?? null })
         this.state.status = 'connected'
         this.state.qrCode = null
         this.state.qrExpiresAt = null
@@ -169,12 +195,17 @@ export class ConnectionManager {
         // During pairing, WhatsApp closes the socket with restartRequired after
         // the phone enters the code; we must reconnect to finish registration.
         if (this.pairingInProgress && restartRequired) {
+          this.logEvent('close.restartRequired.duringPairing', { statusCode })
           this.state.status = 'reconnecting'
           this.state.reconnectAttempts += 1
           await this.pushState()
-          setTimeout(() => {
+          setTimeout(async () => {
             if (!this.pairingInProgress) return
             if (this.sock !== null && this.sock !== sock) return
+            // Persist the new credentials before reconnecting so the new
+            // socket registers the device instead of asking for a new QR.
+            if (this.pendingCredsSave) { try { await this.pendingCredsSave } catch {} }
+            if (this.auth) { try { await this.auth.saveCreds() } catch {} }
             this.sock = null
             this.start().catch((e) => this.logger.error(e))
           }, 1000)
@@ -183,6 +214,7 @@ export class ConnectionManager {
 
         // Don't auto-reconnect during active pairing attempt (genuine disconnect)
         if (this.pairingInProgress) {
+          this.logEvent('close.duringPairing', { statusCode, errorMsg })
           if (this.sock === sock) this.sock = null
           this.state.status = 'disconnected'
           this.state.lastError = this.state.lastError ?? 'Disconnected during pairing.'
@@ -191,6 +223,7 @@ export class ConnectionManager {
         }
 
         if (restartRequired) {
+          this.logEvent('close.restartRequired', { statusCode })
           this.state.status = 'reconnecting'
           this.state.reconnectAttempts += 1
           await this.pushState()
@@ -198,6 +231,7 @@ export class ConnectionManager {
           return
         }
 
+        this.logEvent('close', { statusCode: statusCode ?? null, errorMsg })
         this.state.status = 'reconnecting'
         this.state.reconnectAttempts += 1
         this.state.lastError = lastDisconnect?.error?.message ?? 'Disconnected.'
@@ -244,6 +278,7 @@ export class ConnectionManager {
 
   /** Fresh connection start from the admin page: clears old errors and state. */
   async connect(): Promise<void> {
+    this.logEvent('connect')
     this.state.lastError = null
     this.pairingInProgress = false
     if (this.state.status === 'connected' && this.sock) {
@@ -278,7 +313,9 @@ export class ConnectionManager {
       this.sock = null
     }
     await this.auth?.clear().catch(() => {})
+    this.authStale = true
     this.pairingInProgress = false
+    this.logEvent('logout')
     this.state = { status: 'not_connected', phoneNumber: null, displayName: null, qrCode: null, qrExpiresAt: null, pairingCode: null, pairingCodeExpiresAt: null, reconnectAttempts: 0, lastError: null, lastConnectedAt: null }
     await this.pushState()
   }
@@ -310,12 +347,14 @@ export class ConnectionManager {
     this.state.pairingCodeExpiresAt = null
     this.state.lastError = null
     this.pairingInProgress = true
+    this.logEvent('pairingCode.request', { normalised })
 
     try {
       // Clear auth state for a fresh start
       if (this.auth) {
         try { await this.auth.clear() } catch {}
       }
+      this.authStale = true
 
       // Detach and stop any existing socket without letting its async close
       // handler clobber the new socket we are about to create.
@@ -352,6 +391,7 @@ export class ConnectionManager {
         sock.requestPairingCode(normalised),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code in time.')), 20_000)),
       ])
+      this.logEvent('pairingCode.success', { code })
       const expiresAt = Date.now() + 60_000
       this.state.pairingCode = code
       this.state.pairingCodeExpiresAt = new Date(expiresAt).toISOString()
@@ -373,6 +413,7 @@ export class ConnectionManager {
     } catch (e: any) {
       this.pairingInProgress = false
       const msg = e?.message ?? String(e)
+      this.logEvent('pairingCode.fail', { msg })
       if (msg.includes('rate-overlimit')) {
         this.state.lastError = 'WhatsApp rate-limited pairing requests. Please wait 30-60 minutes before trying again.'
       } else if (msg.includes('not-authorized') || msg.includes('bad-request')) {

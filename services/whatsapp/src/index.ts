@@ -30,6 +30,14 @@ app.get('/health', (_req, res) => res.json({ ok: true }))
 // status
 app.get('/status', (_req, res) => res.json({ state: manager.getState() }))
 
+// debug (secret-protected): recent connection events
+app.get('/debug', (req, res) => {
+  const secret = (config.serviceSecret ?? '').trim()
+  const auth = req.headers.authorization ?? ''
+  if (auth !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' })
+  res.json({ state: manager.getState(), events: manager.getEvents() })
+})
+
 // connect/start
 app.post('/connect', async (_req, res) => {
   try {

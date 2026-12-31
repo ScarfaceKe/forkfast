@@ -33,6 +33,7 @@ export interface ContactRow {
   phone: string
   jid: string
   name: string
+  branch: string
   is_primary: number
   created_at: string
 }
@@ -204,14 +205,21 @@ export async function updateConnection(db: D1Database, patch: Partial<{
 
 // --- Contacts ------------------------------------------------------------
 
-export async function ensureContact(db: D1Database, leadId: string, phone: string, jid: string, name = ''): Promise<ContactRow> {
+export async function ensureContact(db: D1Database, leadId: string, phone: string, jid: string, name = '', branch = ''): Promise<ContactRow> {
   const normalized = normalisePhone(phone)
   if (!normalized) throw new Error('A valid phone number is required.')
+  const cleanBranch = branch.trim().slice(0, 160)
   const existing = await first<ContactRow>(db, 'SELECT * FROM whatsapp_contacts WHERE lead_id = ? AND phone = ?', leadId, normalized)
-  if (existing) return existing
+  if (existing) {
+    if (cleanBranch && existing.branch !== cleanBranch) {
+      await run(db, 'UPDATE whatsapp_contacts SET branch = ? WHERE id = ?', cleanBranch, existing.id)
+      return { ...existing, branch: cleanBranch }
+    }
+    return existing
+  }
   const id = newId()
   const now = nowIso()
-  await run(db, 'INSERT INTO whatsapp_contacts (id, lead_id, phone, jid, name, is_primary, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', id, leadId, normalized, jid, name.slice(0, 200), now)
+  await run(db, 'INSERT INTO whatsapp_contacts (id, lead_id, phone, jid, name, branch, is_primary, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', id, leadId, normalized, jid, name.slice(0, 200), cleanBranch, now)
   const created = await first<ContactRow>(db, 'SELECT * FROM whatsapp_contacts WHERE id = ?', id)
   if (!created) throw new Error('Contact insert did not produce a row.')
   return created

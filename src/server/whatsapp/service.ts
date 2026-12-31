@@ -202,9 +202,11 @@ export function generateReplyCandidates(input: {
   previewUrl: string
   stage: string
   classification: string
+  shopLabel?: string | null
 }): { candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high' } {
   const text = (input.inboundText ?? '').trim()
   const name = input.leadName || 'there'
+  const shop = (input.shopLabel ?? '').trim()
   const preview = input.previewUrl
   const said = (input.history ?? []).map((m) => m.body_text ?? '').join('\n')
   const linkAlreadySent = Boolean(preview) && said.includes(preview)
@@ -233,6 +235,10 @@ export function generateReplyCandidates(input: {
     push(`Glad you like it, ${name}. To go live, just send me your menu with prices and a few photos of your food. I will set up the rest.`)
     push(`Nice, ${name}. Send your menu with prices and some food photos here, and I will get the website ready to go live.`)
     push(`Great to hear, ${name}. The next step is simple: send your menu and a few food photos. I will handle the rest.`)
+  } else if (shop && /\b(where|location|address|directions|visit|shop|branch|directions)\b/i.test(text)) {
+    push(`The website is for your ${shop}, ${name}. Customers can order from it and pay with M-Pesa.${websiteLine}`)
+    push(`Yes, this is for the ${shop}, ${name}. The website shows the example menu and takes M-Pesa orders.${websiteLine}`)
+    push(`This chat is for the ${shop}, ${name}. The website is set up for that shop.${websiteLine}`)
   } else if (/\b(design|change|colour|color|brand|logo|photo|photos)\b/i.test(text)) {
     push(`We use your branding, colours and food photos, ${name}, so the website feels like your business. You can ask for changes before it goes live.${websiteLine}`)
     push(`Your logo, colours and menu photos go on the website, ${name}. Changes are possible before launch.${websiteLine}`)
@@ -316,6 +322,7 @@ export async function generateReplyCandidatesWithAi(
     classification: string
     businessFacts?: string[]
     products?: { name: string; price?: string }[]
+    shopLabel?: string | null
   },
 ): Promise<{ candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high'; aiUsed: boolean; fallbackUsed: boolean }> {
   const deterministic = generateReplyCandidates(input)
@@ -332,6 +339,7 @@ export async function generateReplyCandidatesWithAi(
       system:
         'You write short WhatsApp reply candidates for My Restaurant, which builds websites with online ordering for food businesses in Kenya. ' +
         'My Restaurant messaged this business first as a sales lead. Never write as if the customer contacted us first. ' +
+        'Some leads have more than one shop, each with its own phone number. A shop label may be shown for this chat. This chat belongs to that shop only. Never mix up shops or branches of the same business, and use the shop label when you mention the shop or location. ' +
         'Never call it a demo or a preview. Always call it a website. ' +
         'The website has an example menu for now, not the customer\'s real menu. Never say the website has their menu. Say example menu. Ask them to send their menu with prices so the real menu can replace it. ' +
         'Pricing is always: setup fee KSh 5,000, then KSh 5,000 monthly, so KSh 10,000 to start (setup plus the first month). The website includes online ordering with M-Pesa. ' +
@@ -347,7 +355,7 @@ export async function generateReplyCandidatesWithAi(
       prompt:
         `Conversation so far:\n${transcript || 'No earlier messages. My Restaurant started this chat.'}\n` +
         `Latest inbound message: ${input.inboundText}\n` +
-        `Lead: ${input.leadName}\nCategory: ${input.category ?? ''}\nStage: ${input.stage}\nClassification: ${input.classification}\n` +
+        `Lead: ${input.leadName}\nCategory: ${input.category ?? ''}\nShop for this chat: ${(input.shopLabel ?? '').trim() || 'not specified'}\nStage: ${input.stage}\nClassification: ${input.classification}\n` +
         `Website link: ${input.previewUrl}\n` +
         'Pricing (use these exact figures): setup KSh 5,000, monthly KSh 5,000, KSh 10,000 to start (setup plus first month). Includes online ordering with M-Pesa.\n' +
         `Verified facts: ${JSON.stringify(facts)}\n` +
@@ -486,6 +494,8 @@ export async function processInbound(env: Env, db: D1Database, input: {
   const verifiedFacts: string[] = []
   if (lead?.businessName) verifiedFacts.push(`Business name: ${lead.businessName}`)
   if (lead?.category) verifiedFacts.push(`Category: ${lead.category}`)
+  const shopLabel = (contact?.branch ?? '').trim() || null
+  if (shopLabel) verifiedFacts.push(`Shop for this chat: ${shopLabel}. This chat belongs to the ${shopLabel} only. Never mix it up with another shop of this business.`)
   if (lead?.location) verifiedFacts.push(`Location: ${lead.location}`)
   if (lead?.town) verifiedFacts.push(`Town: ${lead.town}`)
   if (lead?.county) verifiedFacts.push(`County: ${lead.county}`)
@@ -522,6 +532,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
     classification: classifier.classification,
     businessFacts: verifiedFacts,
     products: verifiedProducts,
+    shopLabel,
   })
   await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, candidates.candidates[candidates.selectedIndex], candidates.reasoning, false)
 
@@ -672,7 +683,7 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
   return { sent: true, messageId: message.id }
 }
 
-export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string, options: { place?: string | null } = {}): Promise<{ messageId: string; followups: string[]; variant: number }> {
+export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string, options: { place?: string | null; branch?: string | null } = {}): Promise<{ messageId: string; followups: string[]; variant: number }> {
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const permission = await whatsappPermission(db, leadId)
@@ -700,6 +711,10 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   ]
   const variantIndex = (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
   const body = variants[variantIndex]
+  const branchLabel = (options.branch ?? options.place ?? '').trim()
+  if (branchLabel) {
+    await repo.ensureContact(db, leadId, phone, phoneToJid(normalisePhone(phone)), '', branchLabel)
+  }
   const message = await createDraft(db, adminId, { leadId, phone, body, aiGenerated: true })
   const approved = await approveMessage(db, adminId, message.id)
   await queueMessageSend(db, adminId, approved.id)

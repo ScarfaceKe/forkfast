@@ -2258,4 +2258,14 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // One lead can have several shops, each with its own phone number. The
+  // contact row keeps the shop label so replies know which shop they belong to.
+  {
+    version: 32,
+    name: 'whatsapp_contact_branch',
+    statements: [
+      `ALTER TABLE whatsapp_contacts ADD COLUMN branch TEXT NOT NULL DEFAULT ''`,
+    ],
+  },
+
 ]

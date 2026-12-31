@@ -2268,4 +2268,13 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // A shop with its own phone can have its own website preview link.
+  {
+    version: 33,
+    name: 'whatsapp_contact_preview',
+    statements: [
+      `ALTER TABLE whatsapp_contacts ADD COLUMN preview_id TEXT`,
+    ],
+  },
+
 ]

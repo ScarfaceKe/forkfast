@@ -34,6 +34,7 @@ export interface ContactRow {
   jid: string
   name: string
   branch: string
+  preview_id: string | null
   is_primary: number
   created_at: string
 }

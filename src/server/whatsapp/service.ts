@@ -14,9 +14,28 @@ import * as repo from './repository'
 
 export const WHATSAPP_BODY_MAX = 4_000
 
-export async function previewUrlForLead(env: Env, db: D1Database, leadId: string): Promise<string> {
+export async function previewUrlForLead(env: Env, db: D1Database, leadId: string, phone?: string | null): Promise<string> {
   const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '') || 'https://myrestaurant.cc.cd'
   try {
+    // A shop with its own phone number can have its own preview link.
+    const normalized = phone ? normalisePhone(phone) : ''
+    if (normalized) {
+      const contact = await first<{ preview_id: string | null }>(
+        db,
+        'SELECT preview_id FROM whatsapp_contacts WHERE lead_id = ? AND phone = ?',
+        leadId,
+        normalized,
+      )
+      if (contact?.preview_id) {
+        const own = await first<{ id: string }>(
+          db,
+          "SELECT id FROM demo_previews WHERE id = ? AND lead_id = ? AND status IN ('approved', 'shared')",
+          contact.preview_id,
+          leadId,
+        )
+        if (own) return `${origin}/demo/${own.id}`
+      }
+    }
     const approved = await getApprovedPreviewForLead(db, leadId)
     if (approved) return `${origin}/demo/${approved.id}`
   } catch {
@@ -486,7 +505,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
   // Candidate generation + auto-reply
   const settings = await repo.getAutomationSettings(db)
   const lead = await getLead(db, leadId)
-  const previewUrl = await previewUrlForLead(env, db, leadId)
+  const previewUrl = await previewUrlForLead(env, db, leadId, phone)
 
   // Gather verified business facts and real product details from the lead and
   // any approved research report. Only recorded facts are passed; nothing is
@@ -661,7 +680,7 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
     return { skipped: true, reason: inLunch ? 'lunch_window' : 'outside_business_hours' }
   }
   const lead = await getLead(db, row.lead_id)
-  const previewUrl = await previewUrlForLead(env, db, row.lead_id)
+  const previewUrl = await previewUrlForLead(env, db, row.lead_id, conversation.contact_phone ?? null)
   const body = row.sequence === 1
     ? `Hi ${lead?.businessName ?? ''}, just checking if you had a chance to look at the website I built for you: ${previewUrl}. Happy to answer any questions.`
     : `One last follow-up from my side, ${lead?.businessName ?? ''}. If you would like the website live with online ordering and M-Pesa, just reply here. No pressure at all.`
@@ -688,7 +707,7 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const permission = await whatsappPermission(db, leadId)
   if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
-  const previewUrl = await previewUrlForLead(env, db, leadId)
+  const previewUrl = await previewUrlForLead(env, db, leadId, phone)
   const place = options.place !== undefined ? (options.place ?? '') : lead.town || lead.location || ''
   const where = place ? ` in ${place}` : ''
   const categoryRow = lead.category

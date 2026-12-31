@@ -206,35 +206,45 @@ export function generateReplyCandidates(input: {
   const text = (input.inboundText ?? '').trim()
   const name = input.leadName || 'there'
   const preview = input.previewUrl
+  const said = (input.history ?? []).map((m) => m.body_text ?? '').join('\n')
+  const linkAlreadySent = Boolean(preview) && said.includes(preview)
+  const priceAlreadySent = /(?:k\s?sh|kes)\s*5,?000/i.test(said)
+  const websiteLine = linkAlreadySent || !preview ? '' : ` Here is the website I built for you: ${preview}`
   const candidates: string[] = []
   let risk: 'low' | 'high' = 'low'
   let reasoning = 'Routine sales question; safe to answer automatically.'
   const push = (s: string) => { if (s && !candidates.includes(s)) candidates.push(s) }
 
-  if (/\b(price|cost|how much|charges?|fee)\b/i.test(text)) {
-    push(`Happy to share pricing, ${name}. It depends on the pages and features you need, so I will send a short quote once I know your menu size. In the meantime, here is the concept: ${preview}`)
-    push(`Pricing is tailored to the business, ${name}. Tell me your menu size and I will quote. Concept: ${preview}`)
-    push(`I can quote once I know how many products you have, ${name}. The preview is here: ${preview}`)
-  } else if (/\b(mpesa|mpesa|m-pesa|payment)\b/i.test(text)) {
-    push(`Yes, payments can be arranged including M-Pesa when we set up the site, ${name}. I will confirm the exact options for you. Preview: ${preview}`)
-    push(`Payment options including M-Pesa are confirmed during setup, ${name}. Here is the concept: ${preview}`)
-    push(`We confirm payment methods (including M-Pesa) when configuring the site, ${name}. Preview: ${preview}`)
-  } else if (/\b(design|change|colour|color|brand|logo|photo)\b/i.test(text)) {
-    push(`We use your branding, colours and product photos, ${name}, so it feels like your business. You can request changes before launch. Preview: ${preview}`)
-    push(`Your logo, colours and menu photos are included, ${name}. Changes are possible before launch. Preview: ${preview}`)
-    push(`The site reflects your brand and menu photos, ${name}. We adjust design before launch. Preview: ${preview}`)
-  } else if (/\b(example|demo|see|show|look)\b/i.test(text)) {
-    push(`Here is a concept tailored to your business, ${name}: ${preview}. Take a look and tell me what you think.`)
-    push(`Have a look at this preview, ${name}: ${preview}. Happy to adjust it.`)
-    push(`This is the concept I put together, ${name}: ${preview}. Let me know your thoughts.`)
+  if (/\b(price|cost|how much|charges?|fee|pay)\b/i.test(text) && !/\b(mpesa|m-pesa)\b/i.test(text)) {
+    if (priceAlreadySent) {
+      push(`It is the same price I shared earlier, ${name}. Nothing has changed. Tell me if you want to go ahead and I will start with your menu`)
+      push(`Same as I said earlier, ${name}. Setup and monthly stay the same. Let me know if you are ready to start`)
+      push(`The price has not changed, ${name}. Say the word and I will get the website ready`)
+    } else {
+      push(`Sure, ${name}. Setup is KSh 5,000 and it is KSh 5,000 a month after that, so KSh 10,000 to start (setup plus the first month). That covers the website, your menu and online ordering with M-Pesa.${websiteLine}`)
+      push(`Setup is KSh 5,000, then KSh 5,000 a month after that. You pay KSh 10,000 to start (setup plus the first month) for the website with online ordering and M-Pesa.${websiteLine}`)
+      push(`It costs KSh 5,000 to set up and KSh 5,000 a month after that. The website includes your menu, online ordering and M-Pesa.${websiteLine}`)
+    }
+  } else if (/\b(mpesa|m-pesa|payment)\b/i.test(text)) {
+    push(`Yes, M-Pesa is part of the online ordering on the website, ${name}. Customers pay when they order and you receive the money directly.${websiteLine}`)
+    push(`M-Pesa payments are built into the website, ${name}. Customers order and pay on the site.${websiteLine}`)
+    push(`The website takes orders and M-Pesa payments from your customers, ${name}.${websiteLine}`)
+  } else if (/\b(interested|i like|like it|like the website|looks good|sounds good|love it|yes|great|nice)\b/i.test(text)) {
+    push(`Glad you like it, ${name}. To go live, just send me your menu with prices and a few photos of your food. I will set up the rest.`)
+    push(`Nice, ${name}. Send your menu with prices and some food photos here, and I will get the website ready to go live.`)
+    push(`Great to hear, ${name}. The next step is simple: send your menu and a few food photos. I will handle the rest.`)
+  } else if (/\b(design|change|colour|color|brand|logo|photo|photos)\b/i.test(text)) {
+    push(`We use your branding, colours and food photos, ${name}, so the website feels like your business. You can ask for changes before it goes live.${websiteLine}`)
+    push(`Your logo, colours and menu photos go on the website, ${name}. Changes are possible before launch.${websiteLine}`)
+    push(`The website carries your brand and food photos, ${name}. We adjust the design before launch.${websiteLine}`)
+  } else if (/\b(example|demo|see|show|look|link|website)\b/i.test(text)) {
+    push(linkAlreadySent ? `The website is the same one I sent earlier, ${name}. Take your time and tell me what you think.` : `Here is the website I built for your business, ${name}: ${preview}. Take a look and tell me what you think.`)
+    push(linkAlreadySent ? `It is the same website from my earlier message, ${name}. I am happy to adjust anything you want.` : `Have a look at the website here, ${name}: ${preview}. I can adjust it if needed.`)
+    push(linkAlreadySent ? `Same website as before, ${name}. Let me know what you think.` : `This is the website I put together for you, ${name}: ${preview}. Let me know your thoughts.`)
   } else if (/\b(how (does|do|it) work|how work)\b/i.test(text)) {
-    push(`Customers browse your menu, add items to cart and place an order online, ${name}. You receive the order and confirm it. Preview: ${preview}`)
-    push(`It is an online ordering page for your menu, ${name}. Orders come to you to confirm. Preview: ${preview}`)
-    push(`Simple online ordering: customers pick items, you confirm. Preview: ${preview}`)
-  } else if (/\b(interested|yes|sounds good|like it|great)\b/i.test(text)) {
-    push(`Glad to hear it, ${name}. View the preview here: ${preview}. Shall I walk you through the next steps?`)
-    push(`Great, ${name}. Take a look at the preview: ${preview}. Let me know if you would like to proceed.`)
-    push(`Nice, ${name}. Preview: ${preview}. I can share the next steps whenever you are ready.`)
+    push(`Customers open your website, pick items from your menu and pay with M-Pesa. You get the order and prepare it, ${name}.${websiteLine}`)
+    push(`It is a website with your menu and online ordering, ${name}. Customers choose their food, pay with M-Pesa and you receive the order.${websiteLine}`)
+    push(`Simple: the website shows your menu, customers order and pay with M-Pesa, and you confirm the order, ${name}.${websiteLine}`)
   } else if (/\b(not interested|no thanks|no thank you|don't want|do not want)\b/i.test(text)) {
     push(`No problem at all, ${name}. Thanks for your time. I will not message again.`)
     push(`Understood, ${name}. No worries, and I will stop messaging.`)
@@ -244,21 +254,21 @@ export function generateReplyCandidates(input: {
     push(`Happy to call, ${name}. Share a good time and number.`)
     push(`Sure, ${name}. When is convenient for a call?`)
   } else if (/\b(more info|more information|details|send more)\b/i.test(text)) {
-    push(`Happy to share more, ${name}. Here is the preview: ${preview}. What would you like to know?`)
-    push(`Sure, ${name}. Preview: ${preview}. Ask me anything.`)
-    push(`I can send details, ${name}. Start with the preview: ${preview}.`)
+    push(`Happy to share more, ${name}.${websiteLine || ' Ask me anything about the website.'}`)
+    push(`Sure, ${name}. Ask me anything about the website.${websiteLine}`)
+    push(`I can explain more, ${name}.${websiteLine}`)
   } else if (/\b(think|later|will get back|consider)\b/i.test(text)) {
-    push(`No rush, ${name}. Take your time with the preview: ${preview}. I can follow up later.`)
-    push(`Sure, ${name}. Preview: ${preview}. Let me know when you are ready.`)
-    push(`Take your time, ${name}. I will check in later. Preview: ${preview}`)
+    push(`No rush, ${name}. Take your time.${websiteLine} Let me know when you are ready.`)
+    push(`Sure, ${name}. No pressure at all. Tell me when you are ready.${websiteLine}`)
+    push(`Take your time, ${name}. I will check in later.${websiteLine}`)
   } else if (/\b(bakery|cake|pizza|restaurant|cafe|hotel|kibanda|choma|nyama)\b/i.test(text)) {
-    push(`Yes, we build ordering sites for food businesses like yours, ${name}. Preview: ${preview}`)
-    push(`We do, ${name}. Here is a concept for you: ${preview}`)
-    push(`Absolutely, ${name}. Take a look: ${preview}`)
+    push(`Yes, we build websites like this for food businesses, ${name}.${websiteLine}`)
+    push(`We do, ${name}.${websiteLine}`)
+    push(`Absolutely, ${name}.${websiteLine}`)
   } else {
-    push(`Thanks for your message, ${name}. Here is your preview: ${preview}. What would you like to know?`)
-    push(`Got it, ${name}. Preview: ${preview}. Happy to answer any questions.`)
-    push(`Noted, ${name}. Take a look at the preview: ${preview}.`)
+    push(`Thanks for your reply, ${name}.${websiteLine} What would you like to know?`)
+    push(`Got it, ${name}.${websiteLine} Happy to answer any questions.`)
+    push(`Noted, ${name}.${websiteLine}`)
     risk = 'high'
     reasoning = 'Unclear intent; flagged for review.'
   }
@@ -274,7 +284,7 @@ export function generateReplyCandidates(input: {
   }
 
   // Ensure 3-4 candidates
-  while (candidates.length < 3) push(`Thanks, ${name}. Preview: ${preview}`)
+  while (candidates.length < 3) push(`Thanks, ${name}.${websiteLine}`)
   const trimmed = candidates.slice(0, 4)
   const humanized = trimmed.map((entry) => humanizeReply(entry))
   const selectedIndex = 0
@@ -313,10 +323,20 @@ export async function generateReplyCandidatesWithAi(
   try {
     const facts = (input.businessFacts ?? []).slice(0, 20)
     const products = (input.products ?? []).slice(0, 20).map((entry) => `${entry.name}${entry.price ? ` (${entry.price})` : ''}`)
+    const transcript = (input.history ?? [])
+      .slice(-12)
+      .map((m) => `${m.direction === 'inbound' ? 'Customer' : 'My Restaurant'}: ${(m.body_text ?? '').replace(/\s+/g, ' ').trim()}`)
+      .join('\n')
     const result = await runAiTask(env, db, {
       task: 'customer_reply',
       system:
-        'You write short WhatsApp reply candidates for My Restaurant, which sells online-ordering websites to food businesses in Kenya. ' +
+        'You write short WhatsApp reply candidates for My Restaurant, which builds websites with online ordering for food businesses in Kenya. ' +
+        'My Restaurant messaged this business first as a sales lead. Never write as if the customer contacted us first. ' +
+        'Never call it a demo or a preview. Always call it a website. ' +
+        'Pricing is always: setup fee KSh 5,000, then KSh 5,000 monthly, so KSh 10,000 to start (setup plus the first month). The website includes online ordering with M-Pesa. ' +
+        'Share the price only when the customer asks about cost or when it has not been shared yet. Never ask the customer for the price again. ' +
+        'Never repeat a price, link, question or fact that is already in the conversation history unless the customer asks for it again. ' +
+        'If the customer says they like the website, do not resend the link and do not repeat the price. Move forward: ask for their menu with prices and a few food photos so the website can go live. ' +
         'Use only the verified business information, real prices and real product details supplied. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
@@ -324,9 +344,11 @@ export async function generateReplyCandidatesWithAi(
         'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
         'Return JSON only.',
       prompt:
-        `Inbound message: ${input.inboundText}\n` +
+        `Conversation so far:\n${transcript || 'No earlier messages. My Restaurant started this chat.'}\n` +
+        `Latest inbound message: ${input.inboundText}\n` +
         `Lead: ${input.leadName}\nCategory: ${input.category ?? ''}\nStage: ${input.stage}\nClassification: ${input.classification}\n` +
-        `Preview URL: ${input.previewUrl}\n` +
+        `Website link: ${input.previewUrl}\n` +
+        'Pricing (use these exact figures): setup KSh 5,000, monthly KSh 5,000, KSh 10,000 to start (setup plus first month). Includes online ordering with M-Pesa.\n' +
         `Verified facts: ${JSON.stringify(facts)}\n` +
         `Verified products/prices: ${JSON.stringify(products)}\n` +
         'Generate 3 or 4 candidate replies. Select the most appropriate for a routine, clearly understood question. ' +
@@ -467,7 +489,9 @@ export async function processInbound(env: Env, db: D1Database, input: {
   if (lead?.town) verifiedFacts.push(`Town: ${lead.town}`)
   if (lead?.county) verifiedFacts.push(`County: ${lead.county}`)
   if (lead?.websiteUrl) verifiedFacts.push(`Website: ${lead.websiteUrl}`)
+  else verifiedFacts.push('Website: none yet. My Restaurant built one for this business.')
   if (lead?.offeringLabels?.length) verifiedFacts.push(`Products/services: ${lead.offeringLabels.join(', ')}`)
+  verifiedFacts.push('Pricing: setup fee KSh 5,000, monthly KSh 5,000, KSh 10,000 to start (setup plus first month). Includes online ordering with M-Pesa.')
   const verifiedProducts: { name: string; price?: string }[] = (lead?.offeringLabels ?? []).map((name) => ({ name }))
   const approvedReport = await first<{ sections: string }>(db, "SELECT sections FROM research_reports WHERE lead_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1", leadId)
   if (approvedReport?.sections) {
@@ -627,8 +651,8 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
   const lead = await getLead(db, row.lead_id)
   const previewUrl = await previewUrlForLead(env, db, row.lead_id)
   const body = row.sequence === 1
-    ? `Hi ${lead?.businessName ?? ''}, just checking whether you had a chance to view the website concept. Here's the preview again: ${previewUrl}. Happy to answer any questions.`
-    : `One last follow-up from my side, ${lead?.businessName ?? ''}. If an online ordering website is something you'd consider, here's the concept: ${previewUrl}. No pressure at all.`
+    ? `Hi ${lead?.businessName ?? ''}, just checking if you had a chance to look at the website I built for you: ${previewUrl}. Happy to answer any questions.`
+    : `One last follow-up from my side, ${lead?.businessName ?? ''}. If you would like the website live with online ordering and M-Pesa, just reply here. No pressure at all.`
   const message = await repo.insertMessage(db, {
     conversationId: row.conversation_id,
     direction: 'outbound',
@@ -653,10 +677,18 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   const permission = await whatsappPermission(db, leadId)
   if (!permission.ok) throw new ApiError(409, 'permission_required', permission.detail)
   const previewUrl = await previewUrlForLead(env, db, leadId)
+  const place = lead.town || lead.location || ''
+  const where = place ? ` in ${place}` : ''
+  const kind = (lead.category ?? '').replace(/[_-]+/g, ' ').trim()
+  const label = kind && kind !== 'restaurant' ? `${kind} restaurant` : 'restaurant'
+  const noSite = lead.websiteStatus === 'none' || !lead.websiteUrl
+  const intro = noSite
+    ? `I came across your ${label}${where} and saw you do not have a website yet. I built one for you with your menu and online ordering that takes M-Pesa`
+    : `I came across your ${label}${where} and built a website for you with your menu and online ordering that takes M-Pesa`
   const variants = [
-    `Hi ${lead.businessName}, made a quick preview of an ordering site for your ${lead.category ?? 'business'}: ${previewUrl}. Worth a look?`,
-    `${lead.businessName}, here is a short preview of how customers could order from you online: ${previewUrl}`,
-    `Hi ${lead.businessName}, I put together a quick site preview for you: ${previewUrl}. Have a look when free.`,
+    `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. Setup is KSh 5,000 and it is KSh 5,000 a month after that. The first payment is KSh 10,000 (setup plus the first month). Have a look and tell me what you think.`,
+    `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. It costs KSh 5,000 to set up and KSh 5,000 a month after that. Take a look and let me know what you think.`,
+    `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. It is KSh 5,000 to set up and KSh 5,000 a month. KSh 10,000 starts it (setup plus the first month). Does it look like what you need?`,
   ]
   const variantIndex = (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
   const body = variants[variantIndex]

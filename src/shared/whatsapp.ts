@@ -143,9 +143,12 @@ export function messageStatusLabel(value: string): string {
   return WHATSAPP_MESSAGE_STATUSES.find((entry) => entry.value === value)?.label ?? value
 }
 
-/** Normalise a phone to digits only (no +, spaces, dashes). */
+/** Normalise a Kenyan phone to digits only, in 2547XXXXXXXX / 2541XXXXXXXX form. */
 export function normalisePhone(value: string): string {
-  return (value ?? '').replace(/\D+/g, '')
+  let digits = (value ?? '').replace(/\D+/g, '')
+  if (digits.length === 10 && digits.startsWith('0')) digits = `254${digits.slice(1)}`
+  else if (digits.length === 9 && /^[17]/.test(digits)) digits = `254${digits}`
+  return digits
 }
 
 /** Build a PN JID from a normalised phone (digits only). */

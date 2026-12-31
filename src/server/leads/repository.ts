@@ -676,8 +676,9 @@ export async function getLead(db: D1Database, leadId: string): Promise<LeadDetai
   )
   if (!row) return null
 
-  const [channels, contacts, attachments, notes, facts, permission, specialities] = await Promise.all([
+  const [channels, shopRows, contacts, attachments, notes, facts, permission, specialities] = await Promise.all([
     all<ChannelRow>(db, 'SELECT * FROM lead_contact_channels WHERE lead_id = ? ORDER BY is_primary DESC, created_at ASC', leadId),
+    all<{ phone: string; branch: string }>(db, "SELECT phone, branch FROM whatsapp_contacts WHERE lead_id = ? AND branch <> ''", leadId),
     all<{ id: string; name: string; position: string | null; phone: string | null; email: string | null; preferred_channel: string | null }>(
       db,
       'SELECT * FROM lead_contacts WHERE lead_id = ? ORDER BY created_at ASC',
@@ -708,9 +709,16 @@ export async function getLead(db: D1Database, leadId: string): Promise<LeadDetai
   ])
 
   const specialityLabels = new Map(specialities.map((entry) => [entry.slug, entry.label]))
+  const shopByPhone = new Map(shopRows.map((entry) => [entry.phone.replace(/\D+/g, ''), entry.branch]))
   const detail = toListItem(row)
   detail.offeringLabels = detail.offerings.map((slug) => specialityLabels.get(slug) ?? slug.replace(/_/g, ' '))
-  detail.channels = channels.map(toChannel)
+  detail.channels = channels.map((channel) => ({
+    ...toChannel(channel),
+    shopLabel:
+      channel.kind === 'whatsapp' || channel.kind === 'phone'
+        ? shopByPhone.get(channel.normalized.replace(/\D+/g, '')) ?? null
+        : null,
+  }))
   detail.contacts = contacts.map((contact) => ({
     id: contact.id,
     name: contact.name,

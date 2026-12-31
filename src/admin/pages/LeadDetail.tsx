@@ -274,6 +274,7 @@ export function LeadDetailPage({ canWrite }: { canWrite: boolean }) {
                     <p className="truncate text-[13px] text-zinc-900">{channel.value}</p>
                   </div>
                   <div className="flex items-center gap-1.5">
+                    {channel.shopLabel && <Badge tone="blue">{channel.shopLabel}</Badge>}
                     {channel.isPrimary && <Badge tone="blue">Primary</Badge>}
                     {channel.kind === 'whatsapp' && <Badge tone={channel.verified ? 'green' : 'amber'}>{channel.verified ? 'Confirmed' : 'Unconfirmed'}</Badge>}
                   </div>

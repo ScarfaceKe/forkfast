@@ -252,6 +252,8 @@ export interface LeadChannelDto {
   normalized: string
   isPrimary: boolean
   verified: boolean
+  /** Shop this number belongs to when one lead has shops with different numbers. */
+  shopLabel?: string | null
 }
 
 export interface LeadContactDto {

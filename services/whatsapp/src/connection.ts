@@ -475,32 +475,50 @@ export class ConnectionManager {
   /**
    * Builds the link preview with the big photo when WhatsApp accepts the
    * upload. If the upload fails or gives no image, it builds the preview again
-   * with the small JPEG photo, so the message always shows a picture.
+   * with the small JPEG photo. A message with a link must always show the
+   * photo; if no photo can be made after retries, the send fails and nothing
+   * goes out.
    */
   private async buildLinkPreview(text: string) {
     const base = { thumbnailWidth: 640, fetchOpts: { timeout: 8000 }, logger: this.logger }
     const upload = (this.sock as any)?.waUploadToServer as ((...args: any[]) => Promise<any>) | undefined
+    let lastErr = ''
+    // The upload to WhatsApp can time out once and still work on the next try.
     if (upload) {
-      try {
-        const big = await getUrlInfo(text, { ...base, uploadImage: upload })
-        if (big && (big.highQualityThumbnail || big.jpegThumbnail)) {
-          this.logger.info({ bigPhoto: Boolean(big.highQualityThumbnail), smallPhoto: Boolean(big.jpegThumbnail) }, 'link preview photo: big upload')
-          return big
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const big = await getUrlInfo(text, { ...base, uploadImage: upload })
+          if (big && (big.highQualityThumbnail || big.jpegThumbnail)) {
+            this.logger.info({ attempt, bigPhoto: Boolean(big.highQualityThumbnail), smallPhoto: Boolean(big.jpegThumbnail) }, 'link preview photo: big upload')
+            return big
+          }
+          lastErr = 'big photo missing'
+          this.logger.warn({ attempt, url: big?.['canonical-url'] }, 'big link photo missing; trying again')
+        } catch (e) {
+          lastErr = e instanceof Error ? e.message : String(e)
+          this.logger.warn({ attempt, err: lastErr }, 'big link photo failed; trying again')
         }
-        this.logger.warn({ url: big?.['canonical-url'] }, 'big link photo missing; using the small photo')
-      } catch (e) {
-        this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'big link photo failed; using the small photo')
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1000))
       }
     }
-    try {
-      const small = await getUrlInfo(text, base)
-      if (small?.jpegThumbnail) this.logger.info('link preview photo: small photo')
-      else this.logger.warn({ url: small?.['canonical-url'] }, 'link preview has no photo')
-      return small
-    } catch (e) {
-      this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'link preview failed')
-      return undefined
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const small = await getUrlInfo(text, base)
+        if (small?.jpegThumbnail) {
+          this.logger.info({ attempt }, 'link preview photo: small photo')
+          return small
+        }
+        lastErr = 'small photo missing'
+        this.logger.warn({ attempt, url: small?.['canonical-url'] }, 'small link photo missing; trying again')
+      } catch (e) {
+        lastErr = e instanceof Error ? e.message : String(e)
+        this.logger.warn({ attempt, err: lastErr }, 'small link photo failed; trying again')
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1000))
     }
+    // No photo means no link card, so do not send the message like that.
+    this.logger.error({ err: lastErr }, 'link preview has no photo; message not sent')
+    throw new Error(`The website photo for the link preview could not be made (${lastErr || 'no photo'}). The message was not sent.`)
   }
 
   async send(toJid: string, text: string): Promise<{ providerMessageId: string }> {

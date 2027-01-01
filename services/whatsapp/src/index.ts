@@ -85,9 +85,9 @@ app.post('/send', async (req, res) => {
   const { createHmac } = await import('node:crypto')
   const expected = createHmac('sha256', secret).update(raw).digest('hex')
   if (sig !== expected) return res.status(401).json({ error: 'bad_signature' })
-  const { toJid, text } = req.body ?? {}
+  const { messageId, toJid, text } = req.body ?? {}
   try {
-    const result = await manager.send(String(toJid), String(text))
+    const result = await manager.sendOnce(String(messageId ?? ''), String(toJid), String(text))
     res.json({ providerMessageId: result.providerMessageId })
   } catch (e: any) {
     res.status(502).json({ error: e?.message ?? 'send_failed' })

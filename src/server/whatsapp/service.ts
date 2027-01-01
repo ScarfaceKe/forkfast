@@ -140,7 +140,9 @@ export async function queueMessageSend(db: D1Database, adminId: string, messageI
   const conn = await repo.getConnection(db)
   if (conn.status !== 'connected') throw new ApiError(409, 'not_connected', 'WhatsApp is not connected. Connect it first.')
   await repo.updateMessageFields(db, messageId, { status: 'queued', error: null })
-  await enqueueJob(db, { type: 'whatsapp.send', payload: { messageId }, idempotencyKey: `whatsapp.send:${messageId}`, maxAttempts: 3, priority: 40, createdBy: adminId })
+  // A fresh key for every queue action: an earlier failed job must not stop a
+  // deliberate resend (the status check above already blocks double clicks).
+  await enqueueJob(db, { type: 'whatsapp.send', payload: { messageId }, idempotencyKey: `whatsapp.send:${messageId}:${crypto.randomUUID()}`, maxAttempts: 3, priority: 40, createdBy: adminId })
   const queued = await repo.getMessageRow(db, messageId)
   if (!queued) throw new ApiError(404, 'not_found', 'That message does not exist.')
   await recordAudit(db, { action: 'whatsapp.queued', actor: { id: adminId, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { conversationId: message.conversation_id } })
@@ -151,7 +153,14 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
   const message = await repo.getMessageRow(db, messageId)
   if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
   if (['sent', 'delivered', 'read'].includes(message.status)) return message
-  if (!['queued', 'approved', 'sending'].includes(message.status)) throw new ApiError(409, 'not_sendable', `A message with status ${message.status} cannot be sent.`)
+  // A message left in 'sending' means an earlier attempt reached WhatsApp but
+  // no delivery confirmation came back. Sending it again would duplicate it in
+  // the customer's chat, so stop here and let a person check the chat first.
+  if (message.status === 'sending') {
+    await repo.updateMessageFields(db, messageId, { status: 'failed', error: 'The send was not confirmed. Check the chat before you resend.' })
+    return (await repo.getMessageRow(db, messageId)) ?? message
+  }
+  if (!['queued', 'approved'].includes(message.status)) throw new ApiError(409, 'not_sendable', `A message with status ${message.status} cannot be sent.`)
   const conversation = await repo.getConversationRow(db, message.conversation_id)
   if (!conversation) throw new ApiError(404, 'not_found', 'The conversation is missing.')
   // Re-check permission and opt-out immediately before sending. A queued
@@ -730,6 +739,23 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   ]
   const variantIndex = (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
   const body = variants[variantIndex]
+  // One intro per shop phone. Never send a second first-contact to a shop that
+  // already has an outgoing message in its chat.
+  const contacts = await repo.contactsForLead(db, leadId)
+  const existingContact = contacts.find((contact) => contact.phone === normalisePhone(phone))
+  if (existingContact) {
+    const prior = await first<{ id: string }>(
+      db,
+      `SELECT m.id FROM whatsapp_messages m
+         JOIN whatsapp_conversations c ON c.id = m.conversation_id
+        WHERE c.lead_id = ? AND c.contact_id = ? AND m.direction = 'outbound'
+          AND m.status NOT IN ('draft', 'cancelled')
+        LIMIT 1`,
+      leadId,
+      existingContact.id,
+    )
+    if (prior) throw new ApiError(409, 'already_contacted', 'This shop already has a first message. Reply in that chat instead of sending a new intro.')
+  }
   const branchLabel = (options.branch ?? options.place ?? '').trim()
   if (branchLabel) {
     await repo.ensureContact(db, leadId, phone, phoneToJid(normalisePhone(phone)), '', branchLabel)

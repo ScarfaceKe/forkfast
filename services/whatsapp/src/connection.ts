@@ -94,6 +94,8 @@ export class ConnectionManager {
       logger: this.logger,
       printQRInTerminal: false,
       browser: ['Chrome', 'Chrome', '1.0.0'],
+      // Upload the page photo so the link preview shows the big image card.
+      generateHighQualityLinkPreview: true,
     })
     this.sock = sock
 
@@ -436,12 +438,37 @@ export class ConnectionManager {
     }
   }
 
+  private sends = new Map<string, Promise<{ providerMessageId: string }>>()
+
   async send(toJid: string, text: string): Promise<{ providerMessageId: string }> {
     if (!this.sock) throw new Error('Socket not connected.')
     const result = await this.sock.sendMessage(toJid, { text })
     const id = result?.key?.id
     if (!id) throw new Error('No message id returned.')
     return { providerMessageId: id }
+  }
+
+  /**
+   * Sends a stored message at most once. A repeated HTTP request for the same
+   * messageId (a retry) gets the first result instead of a second WhatsApp
+   * message. A failed send is forgotten so a person can resend it on purpose.
+   */
+  async sendOnce(messageId: string, toJid: string, text: string): Promise<{ providerMessageId: string }> {
+    if (!messageId) return this.send(toJid, text)
+    const existing = this.sends.get(messageId)
+    if (existing) return existing
+    const promise = this.send(toJid, text)
+    this.sends.set(messageId, promise)
+    promise.catch(() => {
+      if (this.sends.get(messageId) === promise) this.sends.delete(messageId)
+    })
+    // Keep the map small; old ids only need protection for a short time.
+    while (this.sends.size > 300) {
+      const oldest = this.sends.keys().next().value
+      if (!oldest) break
+      this.sends.delete(oldest)
+    }
+    return promise
   }
 
   private async pushState(): Promise<void> {

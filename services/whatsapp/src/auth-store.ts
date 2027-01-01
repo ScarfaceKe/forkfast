@@ -67,25 +67,38 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
     const cached = cache.get(k)
     if (cached !== undefined) return cached === null ? null : JSON.parse(cached, BufferJSON.reviver)
     let blob: string | null = null
-    try {
-      const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: k })
-      blob = (res && typeof res.value === 'string') ? res.value : null
-    } catch {
-      blob = null
+    let lastError: unknown = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: k })
+        if (!res || typeof res !== 'object') throw new Error('empty response from worker')
+        blob = typeof res.value === 'string' ? res.value : null
+        lastError = null
+        break
+      } catch (e) {
+        lastError = e
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)))
+      }
+    }
+    if (lastError) {
+      // Never treat a failed read as "no saved session". That would throw away
+      // a working pairing and ask for a new QR code.
+      throw new Error(`Could not read WhatsApp auth key "${k}": ${lastError instanceof Error ? lastError.message : String(lastError)}`)
     }
     if (!blob) {
       cache.set(k, null)
       return null
     }
+    let json: string
+    let value: any
     try {
-      const json = decrypt(blob, key)
-      const value = JSON.parse(json, BufferJSON.reviver)
-      cache.set(k, json)
-      return value
+      json = decrypt(blob, key)
+      value = JSON.parse(json, BufferJSON.reviver)
     } catch {
-      cache.set(k, null)
-      return null
+      throw new Error(`Could not decrypt WhatsApp auth key "${k}"`)
     }
+    cache.set(k, json)
+    return value
   }
 
   // Serialise writes so an older value can never overwrite a newer one.

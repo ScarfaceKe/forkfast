@@ -6,6 +6,7 @@ import {
   type WAMessage,
   type BaileysEventMap,
 } from '@whiskeysockets/baileys'
+import { getUrlInfo } from '@whiskeysockets/baileys/lib/Utils/link-preview.js'
 import pino from 'pino'
 import QRCode from 'qrcode'
 import { useRemoteAuthState } from './auth-store.js'
@@ -81,8 +82,20 @@ export class ConnectionManager {
     this.state.status = 'initialising'
     await this.pushState()
     if (this.authStale || !this.auth) {
-      this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
-      this.authStale = false
+      try {
+        this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
+        this.authStale = false
+      } catch (e) {
+        // Keep the saved session safe. Do not start with fresh credentials,
+        // because that shows a QR code and drops the linked phone.
+        const msg = e instanceof Error ? e.message : String(e)
+        this.logEvent('start.authLoadFailed', { msg })
+        this.state.status = 'disconnected'
+        this.state.lastError = 'Could not load the saved WhatsApp session. Retrying...'
+        await this.pushState()
+        setTimeout(() => { if (!this.sock) this.start().catch((err) => this.logger.error(err)) }, 5000)
+        return
+      }
     }
     // Use the Baileys version shipped with this service instead of fetching the
     // latest one from GitHub at runtime. The network fetch could hang on Render
@@ -141,7 +154,8 @@ export class ConnectionManager {
       }
 
       if (connection === 'open') {
-        this.logEvent('open', { userId: this.sock?.user?.id ?? null })
+        const savedMe = (this.auth?.state.creds as any)?.me?.id ?? null
+        this.logEvent('open', { userId: this.sock?.user?.id ?? null, savedMe })
         this.state.status = 'connected'
         this.state.qrCode = null
         this.state.qrExpiresAt = null
@@ -155,6 +169,9 @@ export class ConnectionManager {
         this.state.displayName = user?.name ?? null
         this.pairingInProgress = false
         await this.pushState()
+        // Save the account identity now so a restart can log in again.
+        if (this.pendingCredsSave) { try { await this.pendingCredsSave } catch {} }
+        if (this.auth) { try { await this.auth.saveCreds() } catch {} }
       }
       if (connection === 'connecting') {
         this.state.status = 'connecting'
@@ -169,6 +186,19 @@ export class ConnectionManager {
         // Handle "QR refs attempts ended" - clear auth and restart fresh
         const errorMsg = lastDisconnect?.error?.message ?? ''
         if (errorMsg.includes('QR refs attempts ended') || errorMsg.includes('rate-overlimit')) {
+          const paired = Boolean((this.auth?.state?.creds as any)?.me?.id)
+          if (paired) {
+            // A QR that timed out must never delete a linked session. Keep the
+            // saved phone and let the owner press Connect to get a new code.
+            this.logEvent('qr.timeout.keepingSession', { errorMsg })
+            this.state.status = 'disconnected'
+            this.state.lastError = errorMsg.includes('rate-overlimit')
+              ? 'WhatsApp rate-limited pairing requests. Please wait 30 minutes and try again.'
+              : 'WhatsApp did not link this time. The saved session was kept. Press Connect to try again.'
+            await this.pushState()
+            if (this.sock === sock) this.sock = null
+            return
+          }
           this.logger.warn('QR refs exhausted or rate-limited; clearing auth state.')
           try { await this.auth?.clear() } catch {}
           this.state.lastError = errorMsg.includes('rate-overlimit')
@@ -440,12 +470,43 @@ export class ConnectionManager {
 
   private sends = new Map<string, Promise<{ providerMessageId: string }>>()
 
+  /**
+   * Builds the link preview with the big photo when WhatsApp accepts the
+   * upload. If the upload fails or gives no image, it builds the preview again
+   * with the small JPEG photo, so the message always shows a picture.
+   */
+  private async buildLinkPreview(text: string) {
+    const base = { thumbnailWidth: 640, fetchOpts: { timeout: 8000 }, logger: this.logger }
+    const upload = (this.sock as any)?.waUploadToServer as ((...args: any[]) => Promise<any>) | undefined
+    if (upload) {
+      try {
+        const big = await getUrlInfo(text, { ...base, uploadImage: upload })
+        if (big && (big.highQualityThumbnail || big.jpegThumbnail)) return big
+        this.logger.warn({ url: big?.['canonical-url'] }, 'big link photo missing; using the small photo')
+      } catch (e) {
+        this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'big link photo failed; using the small photo')
+      }
+    }
+    try {
+      return await getUrlInfo(text, base)
+    } catch (e) {
+      this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'link preview failed')
+      return undefined
+    }
+  }
+
   async send(toJid: string, text: string): Promise<{ providerMessageId: string }> {
     if (!this.sock) throw new Error('Socket not connected.')
-    const result = await this.sock.sendMessage(toJid, { text })
+    const result = await this.sock.sendMessage(toJid, { text }, { getUrlInfo: (t: string) => this.buildLinkPreview(t) } as any)
     const id = result?.key?.id
     if (!id) throw new Error('No message id returned.')
     return { providerMessageId: id }
+  }
+
+  /** Waits for saved auth writes and saves the current credentials now. */
+  async flushAuth(): Promise<void> {
+    try { if (this.pendingCredsSave) await this.pendingCredsSave } catch {}
+    try { await this.auth?.saveCreds() } catch {}
   }
 
   /**

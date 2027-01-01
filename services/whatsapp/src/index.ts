@@ -94,6 +94,16 @@ app.post('/send', async (req, res) => {
   }
 })
 
+// Save the WhatsApp session before a deploy or restart stops this process.
+const shutdown = (signal: string) => {
+  console.log(`received ${signal}, saving WhatsApp session`)
+  const done = () => process.exit(0)
+  setTimeout(done, 4000).unref?.()
+  manager.flushAuth().then(done, done)
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => shutdown('SIGINT'))
+
 const port = config.port
 app.listen(port, () => {
   console.log(`whatsapp service listening on ${port}`)

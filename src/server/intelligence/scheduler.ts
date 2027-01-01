@@ -8,7 +8,9 @@ import { enqueueJob, retryDelaySeconds } from '../jobs/queue'
 import { createResearchJob, requeueResearchJob, type ResearchJobRow } from '../research/repository'
 import { readIntelligenceSettings } from './settings'
 
-const SCHEDULER_INTERVAL_MS = 5 * 60_000
+// Each wake-up writes job rows and an audit row. Fifteen minutes keeps lead
+// research moving without spending D1 writes on empty scans every five minutes.
+const SCHEDULER_INTERVAL_MS = 15 * 60_000
 const SCHEDULER_TYPE = 'intelligence.scheduler'
 
 const todayStart = (): string => `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`

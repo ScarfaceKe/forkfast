@@ -137,28 +137,59 @@ function pathGroup(pathname: string): string {
   return `/${parts[0]}`.slice(0, 80)
 }
 
+interface PendingRequestBucket {
+  bucketStart: string
+  group: string
+  statusClass: string
+  count: number
+  durationMs: number
+}
+
+// Requests are counted in memory and written once per path group per minute.
+// Writing on every request spent about a quarter of the daily D1 row writes on
+// admin polling alone. A finished minute is flushed by the first request of the
+// next minute (through waitUntil), so idle minutes write nothing.
+const pendingRequestBuckets = new Map<string, PendingRequestBucket>()
+
 /** Adds one request to a minute bucket. Only aggregate counts are stored. */
 export async function recordApiRequest(
   db: D1Database,
   input: { path: string; status: number; durationMs: number },
 ): Promise<void> {
-  // Liveness probes are polled often and must not write on every call: each
-  // recorded request writes the bucket row and its primary key index entry.
+  // Liveness probes are polled often and must not write at all.
   if (input.path === '/api/health' || input.path === '/api/health/db') return
   try {
     const minute = Math.floor(Date.now() / 60000) * 60000
-    const bucket = new Date(minute).toISOString()
+    const bucketStart = new Date(minute).toISOString()
     const group = pathGroup(input.path)
     const statusClass = `${Math.floor(input.status / 100)}xx`
-    await db
-      .prepare(
-        `INSERT INTO api_request_buckets (bucket_start, path_group, status_class, count, duration_ms_total)
-         VALUES (?, ?, ?, 1, ?)
-         ON CONFLICT(bucket_start, path_group, status_class) DO UPDATE SET
-           count = count + 1, duration_ms_total = duration_ms_total + excluded.duration_ms_total`,
-      )
-      .bind(bucket, group, statusClass, Math.max(0, Math.round(input.durationMs)))
-      .run()
+    const key = `${bucketStart}|${group}|${statusClass}`
+    const durationMs = Math.max(0, Math.round(input.durationMs))
+    const current = pendingRequestBuckets.get(key)
+    if (current) {
+      current.count += 1
+      current.durationMs += durationMs
+    } else {
+      pendingRequestBuckets.set(key, { bucketStart, group, statusClass, count: 1, durationMs })
+    }
+    const finished: PendingRequestBucket[] = []
+    for (const [bucketKey, entry] of pendingRequestBuckets) {
+      if (entry.bucketStart === bucketStart) continue
+      finished.push(entry)
+      pendingRequestBuckets.delete(bucketKey)
+    }
+    if (finished.length === 0) return
+    const statement = db.prepare(
+      `INSERT INTO api_request_buckets (bucket_start, path_group, status_class, count, duration_ms_total)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(bucket_start, path_group, status_class) DO UPDATE SET
+         count = count + excluded.count, duration_ms_total = duration_ms_total + excluded.duration_ms_total`,
+    )
+    await db.batch(
+      finished.map((entry) =>
+        statement.bind(entry.bucketStart, entry.group, entry.statusClass, entry.count, entry.durationMs),
+      ),
+    )
   } catch {
     // Metrics must never break the response.
   }

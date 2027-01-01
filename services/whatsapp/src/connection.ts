@@ -324,7 +324,13 @@ export class ConnectionManager {
     if (!this.auth) {
       try { this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey) } catch { return false }
     }
-    try { return Boolean(this.auth?.state?.creds?.registered) } catch { return false }
+    // QR pairing does not set `registered` in Baileys 7, but it does save the
+    // account identity. Treat either as a session so a restart resumes without
+    // asking for a new QR code (a new pairing writes thousands of auth keys).
+    try {
+      const creds = this.auth?.state?.creds
+      return Boolean(creds?.registered || creds?.me?.id)
+    } catch { return false }
   }
 
   async requestPairingCode(phoneNumber: string): Promise<string> {

@@ -2290,4 +2290,14 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
 
+  // The WhatsApp auth state is written for every Baileys key. No query sorts or
+  // filters by updated_at, so this index only added an index write per key.
+  {
+    version: 35,
+    name: 'drop_whatsapp_auth_state_updated_index',
+    statements: [
+      `DROP INDEX IF EXISTS whatsapp_auth_state_updated`,
+    ],
+  },
+
 ]

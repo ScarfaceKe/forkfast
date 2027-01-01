@@ -29,14 +29,43 @@ export interface EncryptedAuthState {
   state: AuthenticationState
   saveCreds: () => Promise<void>
   clear: () => Promise<void>
+  epoch: () => string
 }
+
+// The current session's keys live under "<epoch>|<key>". Clearing the auth
+// state writes one row with a new epoch and leaves the old rows behind; the
+// worker sweeps them slowly. Deleting a full key set used to cost tens of
+// thousands of D1 row writes per clear.
+const EPOCH_KEY = '__epoch__'
+const newEpoch = (): string => randomBytes(8).toString('hex')
 
 export async function useRemoteAuthState(client: ForkfastClient, secret: string): Promise<EncryptedAuthState> {
   const key = deriveKey(secret)
-  const cache = new Map<string, any>()
+  // Plaintext JSON of each cached value (or null when the key is missing).
+  const cache = new Map<string, string | null>()
+
+  const loadEpoch = async (): Promise<string> => {
+    try {
+      const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: EPOCH_KEY })
+      if (res && typeof res.value === 'string' && res.value) return String(res.value)
+    } catch {
+      // Fall through to a fresh epoch.
+    }
+    const fresh = newEpoch()
+    try {
+      await client.push('/api/internal/whatsapp/events/auth/set', { key: EPOCH_KEY, value: fresh })
+    } catch {
+      // The next start will try again.
+    }
+    return fresh
+  }
+
+  let epoch = await loadEpoch()
+  const scoped = (k: string): string => `${epoch}|${k}`
 
   const readData = async (k: string): Promise<any> => {
-    if (cache.has(k)) return cache.get(k)
+    const cached = cache.get(k)
+    if (cached !== undefined) return cached === null ? null : JSON.parse(cached, BufferJSON.reviver)
     let blob: string | null = null
     try {
       const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: k })
@@ -50,59 +79,115 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
     }
     try {
       const json = decrypt(blob, key)
-      const val = JSON.parse(json, BufferJSON.reviver)
-      cache.set(k, val)
-      return val
+      const value = JSON.parse(json, BufferJSON.reviver)
+      cache.set(k, json)
+      return value
     } catch {
       cache.set(k, null)
       return null
     }
   }
 
-  const writeData = async (k: string, v: any): Promise<void> => {
-    const json = JSON.stringify(v, BufferJSON.replacer)
-    const blob = encrypt(json, key)
-    cache.set(k, v)
+  // Serialise writes so an older value can never overwrite a newer one.
+  let writeChain: Promise<void> = Promise.resolve()
+  const queueWrite = (fn: () => Promise<void>): Promise<void> => {
+    const next = writeChain.then(fn, fn)
+    writeChain = next.catch(() => {})
+    return next
+  }
+
+  const encode = (value: any): { json: string; blob: string } => {
+    const json = JSON.stringify(value, BufferJSON.replacer)
+    return { json, blob: encrypt(json, key) }
+  }
+
+  // Skips values that match the cache, so repeated identical writes cost nothing.
+  const setOne = async (k: string, value: any): Promise<void> => {
+    const { json, blob } = encode(value)
+    if (cache.has(k) && cache.get(k) === json) return
+    cache.set(k, json)
     await client.push('/api/internal/whatsapp/events/auth/set', { key: k, value: blob })
   }
 
+  const setMany = async (entries: Array<{ k: string; value: any }>): Promise<void> => {
+    const changed: Array<{ key: string; value: string }> = []
+    for (const { k, value } of entries) {
+      const { json, blob } = encode(value)
+      if (cache.has(k) && cache.get(k) === json) continue
+      cache.set(k, json)
+      changed.push({ key: k, value: blob })
+    }
+    if (changed.length === 0) return
+    try {
+      await client.push('/api/internal/whatsapp/events/auth/set-batch', { items: changed })
+    } catch {
+      // Older worker without the batch endpoint: fall back to single writes.
+      for (const item of changed) await client.push('/api/internal/whatsapp/events/auth/set', item)
+    }
+  }
+
   const deleteData = async (k: string): Promise<void> => {
-    cache.delete(k)
+    if (cache.has(k) && cache.get(k) === null) return
     cache.set(k, null)
     await client.push('/api/internal/whatsapp/events/auth/delete', { key: k })
   }
 
-  let creds: AuthenticationCreds = (await readData('creds') as AuthenticationCreds | null) ?? initAuthCreds()
+  const state: AuthenticationState = {
+    creds: (await readData(scoped('creds')) as AuthenticationCreds | null) ?? initAuthCreds(),
+    keys: undefined as unknown as SignalKeyStore,
+  }
 
   const saveCreds = async (): Promise<void> => {
-    await writeData('creds', creds)
+    await queueWrite(() => setOne(scoped('creds'), state.creds))
   }
 
   const keys: SignalKeyStore = {
     get: async (type, ids) => {
       const result: Record<string, any> = {}
       for (const id of ids) {
-        const val = await readData(`${type}:${id}`)
+        const val = await readData(scoped(`${type}:${id}`))
         if (val != null) result[id] = val
       }
       return result
     },
     set: async (data) => {
-      for (const [type, entries] of Object.entries(data)) {
-        for (const [id, value] of Object.entries(entries as Record<string, any>)) {
-          if (value == null) await deleteData(`${type}:${id}`)
-          else await writeData(`${type}:${id}`, value)
+      const entries: Array<{ k: string; value: any }> = []
+      const deletions: string[] = []
+      for (const [type, entriesOfType] of Object.entries(data)) {
+        for (const [id, value] of Object.entries(entriesOfType as Record<string, any>)) {
+          const k = scoped(`${type}:${id}`)
+          if (value == null) deletions.push(k)
+          else entries.push({ k, value })
         }
+      }
+      if (entries.length || deletions.length) {
+        await queueWrite(async () => {
+          if (entries.length) await setMany(entries)
+          for (const k of deletions) await deleteData(k)
+        })
       }
     },
   }
 
+  state.keys = keys
+
   return {
-    state: { creds, keys },
+    state,
     saveCreds,
+    epoch: () => epoch,
     clear: async () => {
+      epoch = newEpoch()
       cache.clear()
-      await client.push('/api/internal/whatsapp/events/auth/clear', {})
+      state.creds = initAuthCreds()
+      await queueWrite(async () => {
+        await client.push('/api/internal/whatsapp/events/auth/set', { key: EPOCH_KEY, value: epoch })
+      })
+      // Best-effort cleanup of a bounded number of rows from old epochs.
+      try {
+        await client.push('/api/internal/whatsapp/events/auth/sweep', { epoch })
+      } catch {
+        // The daily worker sweep will catch up.
+      }
     },
   }
 }

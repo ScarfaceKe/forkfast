@@ -555,6 +555,32 @@ export default {
       } catch {
         // IndexNow ping failure must not fail the scheduled handler.
       }
+      // Clean up WhatsApp auth key rows from old sessions once per day, in a
+      // small batch. Clearing the auth state switches epoch instead of deleting
+      // thousands of rows at once.
+      try {
+        const day = new Date().toISOString().slice(0, 10)
+        const marker = await db.prepare("SELECT value FROM system_settings WHERE key = 'whatsapp_auth_sweep_day'").first<{ value: string }>()
+        let swept = ''
+        try { swept = marker ? (JSON.parse(marker.value)?.date ?? '') : '' } catch {}
+        if (swept !== day) {
+          const epochRow = await db.prepare("SELECT value FROM whatsapp_auth_state WHERE key = '__epoch__'").first<{ value: string }>()
+          if (epochRow?.value) {
+            const stale = await db
+              .prepare("SELECT key FROM whatsapp_auth_state WHERE key <> '__epoch__' AND key NOT LIKE ? LIMIT 400")
+              .bind(`${epochRow.value}|%`)
+              .all<{ key: string }>()
+            const rows = stale.results ?? []
+            const statement = db.prepare('DELETE FROM whatsapp_auth_state WHERE key = ?')
+            for (let i = 0; i < rows.length; i += 100) {
+              await db.batch(rows.slice(i, i + 100).map((row) => statement.bind(row.key)))
+            }
+            await db.prepare("INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('whatsapp_auth_sweep_day', ?, ?, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(JSON.stringify({ date: day }), nowIso()).run()
+          }
+        }
+      } catch {
+        // Auth cleanup must not fail the scheduled handler.
+      }
     } catch (error) {
       // Log error but don't crash the scheduled handler
       console.error('Scheduled tick error:', error)

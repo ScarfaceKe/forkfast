@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { ApiError, handleApiError } from '../http/errors'
 import { jsonOk } from '../http/responses'
-import { requireDb, first, run } from '../db/client'
+import { requireDb, all, first, run } from '../db/client'
 import { updateConnectionFromService, processInbound, updateMessageStatus } from '../whatsapp/service'
 import { nowIso } from '../db/client'
 import type { Env } from '../env'
@@ -109,6 +109,46 @@ whatsappBridgeRoutes.post('/auth/delete', async (c) => {
   if (!body || typeof body.key !== 'string' || !body.key) throw new ApiError(400, 'bad_request', 'key is required.')
   await run(db, 'DELETE FROM whatsapp_auth_state WHERE key = ?', body.key)
   return jsonOk({ ok: true })
+})
+
+whatsappBridgeRoutes.post('/auth/set-batch', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  const body = await c.req.json().catch(() => null) as { items?: unknown } | null
+  const items = (Array.isArray(body?.items) ? body.items : [])
+    .filter((item): item is { key: string; value: string } =>
+      !!item && typeof (item as any).key === 'string' && (item as any).key !== '' && typeof (item as any).value === 'string',
+    )
+    .slice(0, 2000)
+  if (!items.length) return jsonOk({ ok: true, written: 0 })
+  const now = nowIso()
+  const statement = db.prepare(
+    'INSERT INTO whatsapp_auth_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+  )
+  for (let i = 0; i < items.length; i += 100) {
+    await db.batch(items.slice(i, i + 100).map((item) => statement.bind(item.key, item.value, now)))
+  }
+  return jsonOk({ ok: true, written: items.length })
+})
+
+// Deletes a bounded number of auth rows from older epochs. Clearing the auth
+// state switches the epoch instead of deleting every row at once.
+whatsappBridgeRoutes.post('/auth/sweep', async (c) => {
+  await verify(c.req.raw, c.env)
+  const db = requireDb(c.env)
+  const body = await c.req.json().catch(() => null) as { epoch?: unknown } | null
+  const epoch = typeof body?.epoch === 'string' ? body.epoch : ''
+  if (!epoch) return jsonOk({ ok: true, deleted: 0 })
+  const rows = await all<{ key: string }>(
+    db,
+    "SELECT key FROM whatsapp_auth_state WHERE key <> '__epoch__' AND key NOT LIKE ? LIMIT 400",
+    `${epoch}|%`,
+  )
+  const statement = db.prepare('DELETE FROM whatsapp_auth_state WHERE key = ?')
+  for (let i = 0; i < rows.length; i += 100) {
+    await db.batch(rows.slice(i, i + 100).map((row) => statement.bind(row.key)))
+  }
+  return jsonOk({ ok: true, deleted: rows.length })
 })
 
 whatsappBridgeRoutes.post('/auth/clear', async (c) => {

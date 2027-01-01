@@ -354,7 +354,9 @@ export class ConnectionManager {
 
   async hasSession(): Promise<boolean> {
     if (!this.auth) {
-      try { this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey) } catch { return false }
+      // Let read errors throw so the caller can retry later. A transient error
+      // must not be read as \"no paired session\".
+      this.auth = await useRemoteAuthState(this.client, this.config.authEncryptionKey)
     }
     // QR pairing does not set `registered` in Baileys 7, but it does save the
     // account identity. Treat either as a session so a restart resumes without

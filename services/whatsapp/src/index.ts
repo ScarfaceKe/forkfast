@@ -109,9 +109,17 @@ app.listen(port, () => {
   console.log(`whatsapp service listening on ${port}`)
   // Auto-connect on boot when a paired session already exists, so the
   // connection survives service restarts and keeps working.
-  setTimeout(async () => {
-    if (await manager.hasSession()) {
-      manager.start().catch((e) => console.error('auto-start failed:', e?.message ?? e))
+  const bootConnect = async () => {
+    try {
+      if (await manager.hasSession()) {
+        manager.start().catch((e) => console.error('auto-start failed:', e?.message ?? e))
+        return
+      }
+    } catch (e: any) {
+      // A read error is not a missing session. Retry instead of giving up.
+      console.error('auto-start session check failed, retrying:', e?.message ?? e)
+      setTimeout(bootConnect, 5000)
     }
-  }, 2000)
+  }
+  setTimeout(bootConnect, 2000)
 })

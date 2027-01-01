@@ -45,18 +45,30 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
   const cache = new Map<string, string | null>()
 
   const loadEpoch = async (): Promise<string> => {
-    try {
-      const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: EPOCH_KEY })
-      if (res && typeof res.value === 'string' && res.value) return String(res.value)
-    } catch {
-      // Fall through to a fresh epoch.
+    let res: any = null
+    let lastError: unknown = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        res = await client.get('/api/internal/whatsapp/events/auth/get', { key: EPOCH_KEY })
+        if (!res || typeof res !== 'object') throw new Error('empty response from worker')
+        lastError = null
+        break
+      } catch (e) {
+        lastError = e
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)))
+      }
     }
+    if (lastError) {
+      // Never treat a failed read as "no saved session". A new epoch on a
+      // temporary worker error hides the linked phone and asks for a new QR.
+      throw new Error(`Could not read WhatsApp auth epoch: ${lastError instanceof Error ? lastError.message : String(lastError)}`)
+    }
+    // The worker usually wraps the reply as { ok, data: { value } }.
+    const payload = res.data && typeof res.data === 'object' ? res.data : res
+    if (typeof payload.value === 'string' && payload.value) return String(payload.value)
+    // No epoch yet (first start ever). Only now create a fresh one.
     const fresh = newEpoch()
-    try {
-      await client.push('/api/internal/whatsapp/events/auth/set', { key: EPOCH_KEY, value: fresh })
-    } catch {
-      // The next start will try again.
-    }
+    await client.push('/api/internal/whatsapp/events/auth/set', { key: EPOCH_KEY, value: fresh })
     return fresh
   }
 
@@ -72,7 +84,8 @@ export async function useRemoteAuthState(client: ForkfastClient, secret: string)
       try {
         const res = await client.get('/api/internal/whatsapp/events/auth/get', { key: k })
         if (!res || typeof res !== 'object') throw new Error('empty response from worker')
-        blob = typeof res.value === 'string' ? res.value : null
+        const payload = (res as any).data && typeof (res as any).data === 'object' ? (res as any).data : res
+        blob = typeof payload.value === 'string' ? payload.value : null
         lastError = null
         break
       } catch (e) {

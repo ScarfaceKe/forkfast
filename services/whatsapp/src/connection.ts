@@ -483,14 +483,20 @@ export class ConnectionManager {
     if (upload) {
       try {
         const big = await getUrlInfo(text, { ...base, uploadImage: upload })
-        if (big && (big.highQualityThumbnail || big.jpegThumbnail)) return big
+        if (big && (big.highQualityThumbnail || big.jpegThumbnail)) {
+          this.logger.info({ bigPhoto: Boolean(big.highQualityThumbnail), smallPhoto: Boolean(big.jpegThumbnail) }, 'link preview photo: big upload')
+          return big
+        }
         this.logger.warn({ url: big?.['canonical-url'] }, 'big link photo missing; using the small photo')
       } catch (e) {
         this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'big link photo failed; using the small photo')
       }
     }
     try {
-      return await getUrlInfo(text, base)
+      const small = await getUrlInfo(text, base)
+      if (small?.jpegThumbnail) this.logger.info('link preview photo: small photo')
+      else this.logger.warn({ url: small?.['canonical-url'] }, 'link preview has no photo')
+      return small
     } catch (e) {
       this.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'link preview failed')
       return undefined

@@ -92,7 +92,8 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const payload = jobPayload(job)
     const messageId = typeof payload.messageId === 'string' ? payload.messageId : ''
     if (!messageId) throw new Error('whatsapp.send is missing its messageId payload.')
-    return deliverWhatsApp(env, db, messageId)
+    const photoRetry = typeof payload.photoRetry === 'number' ? payload.photoRetry : 0
+    return deliverWhatsApp(env, db, messageId, { photoRetry })
   },
 
   'whatsapp.followup': async ({ env, db, job }) => {
@@ -223,7 +224,7 @@ export async function runDueJobs(
           ? 180_000
           : job.type === 'lead.screenshot.process'
             ? 200_000
-            : job.type === 'lead.sales.prepare' || job.type === 'email.send' || job.type === 'email.followup' || job.type === 'intelligence.scheduler'
+            : job.type === 'lead.sales.prepare' || job.type === 'email.send' || job.type === 'email.followup' || job.type === 'whatsapp.send' || job.type === 'intelligence.scheduler'
               ? 90_000
               : 20_000)
       const result = await withTimeout(handler({ job, env, db }), timeout)

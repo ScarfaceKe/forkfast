@@ -6,13 +6,18 @@ import { getLead } from '../leads/repository'
 import { getApprovedPreviewForLead } from '../demo/service'
 import { ApiError } from '../http/errors'
 import { enqueueJob } from '../jobs/queue'
-import { all, first, nowIso, run } from '../db/client'
+import { all, first, isoIn, nowIso, run } from '../db/client'
 import type { Env } from '../env'
 import { isAiProvidersUnavailable, runAiTask } from '../ai'
 import * as repo from './repository'
 
 
 export const WHATSAPP_BODY_MAX = 4_000
+
+// Automatic retry delays when the link preview photo cannot be made. The
+// message stays queued and is tried again later. Nothing is sent without the
+// photo. After the last retry it stays failed for a person to check.
+export const PHOTO_RETRY_DELAYS_SECONDS = [60, 120, 300, 600]
 
 export async function previewUrlForLead(env: Env, db: D1Database, leadId: string, phone?: string | null): Promise<string> {
   const origin = (env.APP_ORIGIN ?? '').trim().replace(/\/+$/, '') || 'https://myrestaurant.cc.cd'
@@ -149,7 +154,7 @@ export async function queueMessageSend(db: D1Database, adminId: string, messageI
   return { message: queued, queued: true }
 }
 
-export async function deliverMessage(env: Env, db: D1Database, messageId: string): Promise<repo.MessageRow> {
+export async function deliverMessage(env: Env, db: D1Database, messageId: string, options: { photoRetry?: number } = {}): Promise<repo.MessageRow> {
   const message = await repo.getMessageRow(db, messageId)
   if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
   if (['sent', 'delivered', 'read'].includes(message.status)) return message
@@ -186,7 +191,31 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
   const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, 'X-My-Restaurant-Signature': signature }, body: JSON.stringify(payload) })
   const body = (await response.json().catch(() => null)) as { providerMessageId?: string; error?: string } | null
   if (!response.ok || !body?.providerMessageId) {
-    await repo.updateMessageFields(db, messageId, { status: 'failed', error: (body?.error ?? `Service rejected the message (${response.status}).`).slice(0, 500) })
+    const errorText = body?.error ?? `Service rejected the message (${response.status}).`
+    // A missing link photo is temporary. Keep the message queued and try again
+    // later. The message is never sent without the photo.
+    const photoFailed = response.status === 502 && /link preview/i.test(errorText) && /photo/i.test(errorText)
+    const retryIndex = Math.max(0, Math.floor(options.photoRetry ?? 0))
+    if (photoFailed && retryIndex < PHOTO_RETRY_DELAYS_SECONDS.length) {
+      const delaySeconds = PHOTO_RETRY_DELAYS_SECONDS[retryIndex]
+      const minutes = Math.max(1, Math.round(delaySeconds / 60))
+      const note = `${errorText} Automatic retry ${retryIndex + 1} of ${PHOTO_RETRY_DELAYS_SECONDS.length} in ${minutes} minute${minutes === 1 ? '' : 's'}.`
+      await repo.updateMessageFields(db, messageId, { status: 'queued', error: note.slice(0, 500) })
+      // One retry job per retry step, so a repeated call cannot make a second
+      // job for the same message.
+      await enqueueJob(db, {
+        type: 'whatsapp.send',
+        payload: { messageId, photoRetry: retryIndex + 1 },
+        idempotencyKey: `whatsapp.send:${messageId}:photo-retry:${retryIndex + 1}`,
+        runAt: isoIn(delaySeconds),
+        maxAttempts: 3,
+        priority: 40,
+        createdBy: null,
+      })
+      await recordAudit(db, { action: 'whatsapp.photo_retry_scheduled', actor: { id: null, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { retry: retryIndex + 1, delaySeconds, error: errorText.slice(0, 300) } })
+      return (await repo.getMessageRow(db, messageId)) ?? message
+    }
+    await repo.updateMessageFields(db, messageId, { status: 'failed', error: errorText.slice(0, 500) })
     throw new ApiError(502, 'service_rejected', body?.error ?? 'The WhatsApp service rejected the message.')
   }
   await repo.updateMessageFields(db, messageId, { status: 'sent', providerMessageId: body.providerMessageId, sentAt: nowIso(), error: null })

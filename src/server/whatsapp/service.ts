@@ -774,7 +774,8 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
   const customBody = (options.body ?? '').trim()
   if (customBody) {
     if (customBody.length > WHATSAPP_BODY_MAX) throw new ApiError(422, 'validation_failed', `Keep the message under ${WHATSAPP_BODY_MAX} characters.`)
-    if (/\b(demo|preview)\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'Do not use the words demo or preview in the first message.')
+    const wordsOnly = customBody.split(previewUrl || '\u0000').join(' ').replace(/https?:\/\/\S+/gi, ' ')
+    if (/\b(demo|preview)\b/i.test(wordsOnly)) throw new ApiError(422, 'validation_failed', 'Do not use the words demo or preview in the first message.')
     if (!/\bwebsite\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say website.')
     if (!/\bexample menu\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say example menu.')
     if (!/m-?pesa/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say that online ordering takes M-Pesa.')

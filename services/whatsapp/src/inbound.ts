@@ -5,7 +5,12 @@ import type { ServiceConfig } from './config.js'
 
 export async function pushInbound(config: ServiceConfig, client: ForkfastClient, msg: WAMessage): Promise<void> {
   const key = msg.key
-  const fromJid = key?.remoteJid ?? ''
+  const remoteJid = key?.remoteJid ?? ''
+  // WhatsApp sometimes addresses a chat by LID (a random number) instead of
+  // the phone number. The phone number JID is in remoteJidAlt then. Use it so
+  // the reply matches the right contact and the answer goes to their number.
+  const altJid = key?.remoteJidAlt ?? ''
+  const fromJid = remoteJid.endsWith('@lid') && altJid ? altJid : remoteJid
   const fromPhone = fromJid.split('@')[0]?.split(':')[0] ?? ''
   const providerMessageId = key?.id ?? ''
   if (!providerMessageId) return

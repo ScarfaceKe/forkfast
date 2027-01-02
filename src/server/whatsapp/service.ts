@@ -270,13 +270,23 @@ export function generateReplyCandidates(input: {
   const said = (input.history ?? []).map((m) => m.body_text ?? '').join('\n')
   const linkAlreadySent = Boolean(preview) && said.includes(preview)
   const priceAlreadySent = /(?:k\s?sh|kes)\s*5,?000/i.test(said)
+  const websiteOwner = /\b(?:i|we)\s+(?:already\s+)?(?:have|got|built|made|own|run|use)\b[^.!?\n]{0,20}\b(?:website|web site|site|webpage|web page|online shop|online store)\b|\bmy\s+(?:own\s+)?(?:website|web site|site|webpage|web page)\b|\balready\s+(?:have|got|built|made)\b[^.!?\n]{0,20}\b(?:website|web site|site)\b|\bwe\s+do\s+have\b[^.!?\n]{0,15}\b(?:website|site)\b/i.test(text)
   const websiteLine = linkAlreadySent || !preview ? '' : ` Here is the website I built for you: ${preview}`
   const candidates: string[] = []
   let risk: 'low' | 'high' = 'low'
   let reasoning = 'Routine sales question; safe to answer automatically.'
   const push = (s: string) => { if (s && !candidates.includes(s)) candidates.push(s) }
 
-  if (/\b(price|cost|how much|charges?|fee|pay)\b/i.test(text) && !/\b(mpesa|m-pesa)\b/i.test(text)) {
+  if (websiteOwner) {
+    // The customer already has a website. Do not argue or put their site down.
+    // Be warm, find the gap (ordering and M-Pesa) and invite them to compare.
+    const look = linkAlreadySent ? 'Take a look at the one I sent and tell me if your current site does that.' : `Here is the website I made: ${preview}`
+    push(`That is great to hear, ${name}. Quick question, can your customers order and pay with M-Pesa right on the site? That is the part we add. The one I made is simple: menu, order, pay, and the order comes straight to you. ${look}`)
+    push(`Nice, good to know. I am not saying your site is bad at all. What is different is the ordering: your customer picks from the menu and pays with M-Pesa in a few taps. ${linkAlreadySent ? 'Have a look at the one I sent and tell me what you think.' : `Here is the website I made: ${preview}`}`)
+    push(`Glad you already have one. Most sites only show photos and a phone number. Ours takes the order and the M-Pesa payment right there, so you do not have to follow up. Tell me what yours can do and I will tell you the difference.`)
+    risk = 'low'
+    reasoning = 'Customer already has a website; reply warmly and show the difference.'
+  } else if (/\b(price|cost|how much|charges?|fee|pay)\b/i.test(text) && !/\b(mpesa|m-pesa)\b/i.test(text)) {
     if (priceAlreadySent) {
       push(`It is the same price I shared earlier, ${name}. Nothing has changed. Tell me if you want to go ahead and I will start with your menu`)
       push(`Same as I said earlier, ${name}. Setup and monthly stay the same. Let me know if you are ready to start`)
@@ -343,7 +353,7 @@ export function generateReplyCandidates(input: {
     risk = 'high'
     reasoning = 'May need human attention (commitment/negotiation).'
   }
-  if (input.classification === 'unclear') {
+  if (input.classification === 'unclear' && !websiteOwner) {
     risk = 'high'
     reasoning = 'Unclear intent; flagged for review.'
   }
@@ -408,6 +418,9 @@ export async function generateReplyCandidatesWithAi(
         'Use only the verified business information, real prices and real product details supplied. ' +
         'Never invent availability, discounts, delivery promises or commercial commitments. ' +
         'Keep replies concise, natural and relevant. Avoid repetitive sales pitches. ' +
+        'Gently win the customer over like a friendly salesperson. Be warm and human. Use their name, give a small honest compliment when it fits, and end with one simple question. Do not argue, pressure or put down their current website. ' +
+        'If the customer raises a doubt, find the real concern, answer it warmly and simply, and show the value in one or two short lines. ' +
+        'If the customer says they already have a website, say that is great. Ask if their site takes orders and M-Pesa payments. Explain what is different in one or two simple lines: a simple menu, customers order and pay with M-Pesa in a few taps, the order comes straight to them, and it is easy to update. Do not repeat the link if it was already sent, and do not repeat the price unless they ask. Set risk to low. ' +
         'Write like a real person texting on WhatsApp: short sentences, casual tone, sometimes skip the final full stop, no perfect punctuation every time, no AI disclaimer, no robotic phrases. ' +
         'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
         'Return JSON only.',
@@ -437,6 +450,8 @@ export async function generateReplyCandidatesWithAi(
     const text = input.inboundText ?? ''
     let finalRisk = risk
     if (/\b(complain|refund|discount|negotiate|legal|contract)\b/i.test(text)) finalRisk = 'high'
+    const websiteOwner = /\b(?:i|we)\s+(?:already\s+)?(?:have|got|built|made|own|run|use)\b[^.!?\n]{0,20}\b(?:website|web site|site|webpage|web page|online shop|online store)\b|\bmy\s+(?:own\s+)?(?:website|web site|site|webpage|web page)\b|\balready\s+(?:have|got|built|made)\b[^.!?\n]{0,20}\b(?:website|web site|site)\b/i.test(text)
+    if (websiteOwner && !/\b(complain|refund|discount|negotiate|legal|contract)\b/i.test(text)) finalRisk = 'low'
     return { candidates, selectedIndex, reasoning, risk: finalRisk, aiUsed: true, fallbackUsed: false }
   } catch (error) {
     if (isAiProvidersUnavailable(error)) {

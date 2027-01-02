@@ -253,6 +253,20 @@ export function humanizeReply(text: string): string {
   return t
 }
 
+const INBOUND_GREETING_RE = /\b(hi|hello|hey|hiya|jambo|habari|sasa|niaje|mambo)\b|\bgood\s+(morning|afternoon|evening)\b/i
+
+// Replies should match the customer's energy. When the customer does not greet
+// us, the reply must not open with a greeting.
+export function matchCustomerGreeting(reply: string, inboundText: string): string {
+  const text = reply.trim()
+  if (!text || INBOUND_GREETING_RE.test(inboundText ?? '')) return text
+  const stripped = text
+    .replace(/^(hi|hello|hey|hiya|jambo|habari|good\s+(morning|afternoon|evening))(\s+[A-Z][\w'-]*)?[\s,!.]*/i, '')
+    .replace(/^thank you[\s,!.]*/i, '')
+  if (!stripped || stripped === text) return text
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1)
+}
+
 export function generateReplyCandidates(input: {
   inboundText: string
   history: repo.MessageRow[]
@@ -361,7 +375,7 @@ export function generateReplyCandidates(input: {
   // Ensure 3-4 candidates
   while (candidates.length < 3) push(`Thanks, ${name}.${websiteLine}`)
   const trimmed = candidates.slice(0, 4)
-  const humanized = trimmed.map((entry) => humanizeReply(entry))
+  const humanized = trimmed.map((entry) => matchCustomerGreeting(humanizeReply(entry), text))
   const selectedIndex = 0
   return { candidates: humanized, selectedIndex, reasoning, risk }
 }
@@ -422,6 +436,9 @@ export async function generateReplyCandidatesWithAi(
         'If the customer raises a doubt, find the real concern, answer it warmly and simply, and show the value in one or two short lines. ' +
         'If the customer says they already have a website, say that is great. Ask if their site takes orders and M-Pesa payments. Explain what is different in one or two simple lines: a simple menu, customers order and pay with M-Pesa in a few taps, the order comes straight to them, and it is easy to update. Do not repeat the link if it was already sent, and do not repeat the price unless they ask. Set risk to low. ' +
         'Write like a real person texting on WhatsApp: short sentences, casual tone, sometimes skip the final full stop, no perfect punctuation every time, no AI disclaimer, no robotic phrases. ' +
+        'Never open with Hi, Hello or Hey unless the customer greeted you in their latest message. If they did greet you, keep the greeting light and short. ' +
+        'Match the customer\'s energy: if they send one or two words, answer in one or two short lines. A short answer like "Alright" gets a short, warm next step, not a paragraph. ' +
+        'Never use stiff or formal lines like "That is wonderful to hear", "I will leave you to it" or "It sounds like you have a great setup". Do not put their name in every message. ' +
         'Escalate complaints, negotiations, uncertain questions and sensitive situations by setting risk to high. ' +
         'Return JSON only.',
       prompt:
@@ -441,7 +458,7 @@ export async function generateReplyCandidatesWithAi(
     })
     const parsed = (result.json && typeof result.json === 'object' ? result.json : {}) as Record<string, unknown>
     const candidatesRaw = Array.isArray(parsed.candidates) ? parsed.candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0) : []
-    const candidates = [...new Set(candidatesRaw.map((entry) => humanizeReply(entry.trim())))].slice(0, 4)
+    const candidates = [...new Set(candidatesRaw.map((entry) => matchCustomerGreeting(humanizeReply(entry.trim()), input.inboundText ?? '')))].slice(0, 4)
     const selectedIndex = typeof parsed.selectedIndex === 'number' ? Math.max(0, Math.min(candidates.length - 1, Math.floor(parsed.selectedIndex))) : 0
     const reasoning = typeof parsed.reasoning === 'string' ? parsed.reasoning.slice(0, 500) : deterministic.reasoning
     const risk = (parsed.risk === 'high' ? 'high' : 'low') as 'low' | 'high'

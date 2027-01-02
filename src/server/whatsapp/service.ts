@@ -154,7 +154,7 @@ export async function queueMessageSend(db: D1Database, adminId: string, messageI
   return { message: queued, queued: true }
 }
 
-export async function deliverMessage(env: Env, db: D1Database, messageId: string, options: { photoRetry?: number } = {}): Promise<repo.MessageRow> {
+export async function deliverMessage(env: Env, db: D1Database, messageId: string, options: { photoRetry?: number; photoRetryChainId?: string } = {}): Promise<repo.MessageRow> {
   const message = await repo.getMessageRow(db, messageId)
   if (!message) throw new ApiError(404, 'not_found', 'That message does not exist.')
   if (['sent', 'delivered', 'read'].includes(message.status)) return message
@@ -201,18 +201,20 @@ export async function deliverMessage(env: Env, db: D1Database, messageId: string
       const minutes = Math.max(1, Math.round(delaySeconds / 60))
       const note = `${errorText} Automatic retry ${retryIndex + 1} of ${PHOTO_RETRY_DELAYS_SECONDS.length} in ${minutes} minute${minutes === 1 ? '' : 's'}.`
       await repo.updateMessageFields(db, messageId, { status: 'queued', error: note.slice(0, 500) })
-      // One retry job per retry step, so a repeated call cannot make a second
-      // job for the same message.
+      // Each retry chain gets its own id, so a manual requeue starts a new chain
+      // with fresh keys. Inside one chain there is one retry job per step, so a
+      // repeated call cannot make a second job for the same message.
+      const chainId = (options.photoRetryChainId ?? '').trim() || crypto.randomUUID()
       await enqueueJob(db, {
         type: 'whatsapp.send',
-        payload: { messageId, photoRetry: retryIndex + 1 },
-        idempotencyKey: `whatsapp.send:${messageId}:photo-retry:${retryIndex + 1}`,
+        payload: { messageId, photoRetry: retryIndex + 1, photoRetryChainId: chainId },
+        idempotencyKey: `whatsapp.send:${messageId}:photo-retry:${chainId}:${retryIndex + 1}`,
         runAt: isoIn(delaySeconds),
         maxAttempts: 3,
         priority: 40,
         createdBy: null,
       })
-      await recordAudit(db, { action: 'whatsapp.photo_retry_scheduled', actor: { id: null, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { retry: retryIndex + 1, delaySeconds, error: errorText.slice(0, 300) } })
+      await recordAudit(db, { action: 'whatsapp.photo_retry_scheduled', actor: { id: null, email: null }, entityType: 'whatsapp_message', entityId: messageId, metadata: { retry: retryIndex + 1, chainId, delaySeconds, error: errorText.slice(0, 300) } })
       return (await repo.getMessageRow(db, messageId)) ?? message
     }
     await repo.updateMessageFields(db, messageId, { status: 'failed', error: errorText.slice(0, 500) })

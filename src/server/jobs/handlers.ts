@@ -93,7 +93,8 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const messageId = typeof payload.messageId === 'string' ? payload.messageId : ''
     if (!messageId) throw new Error('whatsapp.send is missing its messageId payload.')
     const photoRetry = typeof payload.photoRetry === 'number' ? payload.photoRetry : 0
-    return deliverWhatsApp(env, db, messageId, { photoRetry })
+    const photoRetryChainId = typeof payload.photoRetryChainId === 'string' ? payload.photoRetryChainId : undefined
+    return deliverWhatsApp(env, db, messageId, { photoRetry, photoRetryChainId })
   },
 
   'whatsapp.followup': async ({ env, db, job }) => {

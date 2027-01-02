@@ -266,7 +266,20 @@ export function isClosingOnly(text: string): boolean {
     .trim()
   if (!cleaned) return true
   if (cleaned.length > 40) return false
-  return /^(?:(?:thank|thanks|thanx|you|u|so|much|a|lot|very|too|same|to|ok|okay|alright|noted|welcome|dear|my|friend|have|lovely|great|good|nice|day|week|evening|morning|and|blessings|asante|sana|karibu|cheers|bye|take|care)(?:\s+|$))+$/.test(cleaned)
+  // A plain greeting is not a goodbye. It must get a normal reply.
+  if (/^(?:hi|hello|hey|hiya|jambo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|day))(?:\s+(?:there|dear|team|all|good\s+(?:morning|afternoon|evening)))*$/.test(cleaned)) return false
+  return /^(?:(?:thank|thanks|thanx|you|u|so|much|a|lot|very|too|same|to|ok|okay|alright|noted|welcome|dear|my|friend|have|lovely|great|good|nice|day|week|and|blessings|asante|sana|karibu|cheers|bye|take|care)(?:\s+|$))+$/.test(cleaned)
+}
+
+// A plain greeting with no question or content. It must get a normal reply.
+export function isPlainGreeting(text: string): boolean {
+  const cleaned = (text ?? '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')
+    .replace(/[!.,?~'"-]/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+  return /^(?:hi|hello|hey|hiya|jambo|habari|sasa|niaje|mambo|good\s+(?:morning|afternoon|evening|day))(?:\s+(?:there|dear|team|all|good\s+(?:morning|afternoon|evening)))*$/.test(cleaned)
 }
 
 // Replies should match the customer's energy. When the customer does not greet
@@ -290,6 +303,7 @@ export function generateReplyCandidates(input: {
   stage: string
   classification: string
   shopLabel?: string | null
+  hasMedia?: boolean
 }): { candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high' } {
   const text = (input.inboundText ?? '').trim()
   const name = input.leadName || 'there'
@@ -305,7 +319,27 @@ export function generateReplyCandidates(input: {
   let reasoning = 'Routine sales question; safe to answer automatically.'
   const push = (s: string) => { if (s && !candidates.includes(s)) candidates.push(s) }
 
-  if (isClosingOnly(text)) {
+  const photoOnly = Boolean(input.hasMedia) && !text
+  if (photoOnly) {
+    // The customer sent food photos with no caption. Say we got them, then ask
+    // for the prices so the menu can go live.
+    push('Got the photos, thank you 😊 Send me the prices for each item too, and I will put them on the menu so the site can go live.')
+    push('Nice, I got the photos. Now send me the price for each item so I can finish the menu and take the website live.')
+    push('Thanks, I see the photos. What are the prices? I need them for the menu before the site goes live.')
+    risk = 'low'
+    reasoning = 'Customer sent photos without a caption; ask for prices so the menu can go live.'
+  } else if (isPlainGreeting(text)) {
+    // A plain greeting is not a goodbye. Greet back lightly and move forward.
+    const back = /good\s+morning/i.test(text) ? 'Good morning 😊' : /good\s+afternoon/i.test(text) ? 'Good afternoon 😊' : /good\s+evening/i.test(text) ? 'Good evening 😊' : 'Hey 😊'
+    const next = linkAlreadySent
+      ? 'Did you get a chance to look at the website I sent?'
+      : `I made a website for your business with an example menu and online ordering that takes M-Pesa: ${preview}`
+    push(`${back} ${next}`)
+    push(`${back} Hope you are well. ${next}`)
+    push(`${back} ${linkAlreadySent ? 'Have you seen the website I made for you?' : `I built a website for you with an example menu and M-Pesa ordering: ${preview}`}`)
+    risk = 'low'
+    reasoning = 'Customer sent a plain greeting; greet back and ask about the website.'
+  } else if (isClosingOnly(text)) {
     // The customer is only saying thanks or bye. Keep it very short.
     push('😊')
     push('Anytime 😊')
@@ -388,7 +422,7 @@ export function generateReplyCandidates(input: {
     risk = 'high'
     reasoning = 'May need human attention (commitment/negotiation).'
   }
-  if (input.classification === 'unclear' && !websiteOwner) {
+  if (input.classification === 'unclear' && !websiteOwner && !isPlainGreeting(text)) {
     risk = 'high'
     reasoning = 'Unclear intent; flagged for review.'
   }
@@ -427,9 +461,31 @@ export async function generateReplyCandidatesWithAi(
     businessFacts?: string[]
     products?: { name: string; price?: string }[]
     shopLabel?: string | null
+    hasMedia?: boolean
   },
 ): Promise<{ candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high'; aiUsed: boolean; fallbackUsed: boolean }> {
   const deterministic = generateReplyCandidates(input)
+  const photoOnly = Boolean(input.hasMedia) && !(input.inboundText ?? '').trim()
+  if (photoOnly) {
+    return {
+      candidates: deterministic.candidates,
+      selectedIndex: 0,
+      reasoning: deterministic.reasoning,
+      risk: 'low',
+      aiUsed: false,
+      fallbackUsed: false,
+    }
+  }
+  if (isPlainGreeting(input.inboundText ?? '')) {
+    return {
+      candidates: deterministic.candidates,
+      selectedIndex: 0,
+      reasoning: deterministic.reasoning,
+      risk: 'low',
+      aiUsed: false,
+      fallbackUsed: false,
+    }
+  }
   const closingOnly = isClosingOnly(input.inboundText ?? '')
   if (closingOnly) {
     // One short closing reply is enough. If the customer keeps thanking us,
@@ -660,6 +716,7 @@ export async function processInbound(env: Env, db: D1Database, input: {
     businessFacts: verifiedFacts,
     products: verifiedProducts,
     shopLabel,
+    hasMedia: Boolean(input.mediaStorageKey) || ['image', 'video', 'document', 'sticker'].includes(input.messageType),
   })
   await repo.insertReplyCandidates(db, message.id, candidates.candidates, candidates.selectedIndex, candidates.candidates[candidates.selectedIndex], candidates.reasoning, false)
 

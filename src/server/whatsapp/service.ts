@@ -255,6 +255,20 @@ export function humanizeReply(text: string): string {
 
 const INBOUND_GREETING_RE = /\b(hi|hello|hey|hiya|jambo|habari|sasa|niaje|mambo)\b|\bgood\s+(morning|afternoon|evening)\b/i
 
+// A message that only says thanks, bye, ok or an emoji is closing the chat.
+// Answer it in a few words, or not at all if we already said goodbye.
+export function isClosingOnly(text: string): boolean {
+  const cleaned = (text ?? '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')
+    .replace(/[!.,?~'"-]/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return true
+  if (cleaned.length > 40) return false
+  return /^(?:(?:thank|thanks|thanx|you|u|so|much|a|lot|very|too|same|to|ok|okay|alright|noted|welcome|dear|my|friend|have|lovely|great|good|nice|day|week|evening|morning|and|blessings|asante|sana|karibu|cheers|bye|take|care)(?:\s+|$))+$/.test(cleaned)
+}
+
 // Replies should match the customer's energy. When the customer does not greet
 // us, the reply must not open with a greeting.
 export function matchCustomerGreeting(reply: string, inboundText: string): string {
@@ -291,7 +305,14 @@ export function generateReplyCandidates(input: {
   let reasoning = 'Routine sales question; safe to answer automatically.'
   const push = (s: string) => { if (s && !candidates.includes(s)) candidates.push(s) }
 
-  if (websiteOwner) {
+  if (isClosingOnly(text)) {
+    // The customer is only saying thanks or bye. Keep it very short.
+    push('😊')
+    push('Anytime 😊')
+    push('Take care 😊')
+    risk = 'low'
+    reasoning = 'Customer is closing the chat; reply very short.'
+  } else if (websiteOwner) {
     // The customer already has a website. Do not argue or put their site down.
     // Be warm, find the gap (ordering and M-Pesa) and invite them to compare.
     const look = linkAlreadySent ? 'Take a look at the one I sent and tell me if your current site does that.' : `Here is the website I made: ${preview}`
@@ -409,6 +430,21 @@ export async function generateReplyCandidatesWithAi(
   },
 ): Promise<{ candidates: string[]; selectedIndex: number; reasoning: string; risk: 'low' | 'high'; aiUsed: boolean; fallbackUsed: boolean }> {
   const deterministic = generateReplyCandidates(input)
+  const closingOnly = isClosingOnly(input.inboundText ?? '')
+  if (closingOnly) {
+    // One short closing reply is enough. If the customer keeps thanking us,
+    // stop the loop and leave it for a person.
+    const closingInbound = (input.history ?? []).filter((m) => m.direction === 'inbound' && isClosingOnly(m.body_text ?? '')).length
+    const repeated = closingInbound >= 2
+    return {
+      candidates: deterministic.candidates,
+      selectedIndex: 0,
+      reasoning: repeated ? 'Customer already thanked us; no more replies needed.' : 'Customer is closing the chat; reply very short.',
+      risk: repeated ? 'high' : 'low',
+      aiUsed: false,
+      fallbackUsed: false,
+    }
+  }
   // Safety: never call providers if not configured/available; fall back silently.
   try {
     const facts = (input.businessFacts ?? []).slice(0, 20)

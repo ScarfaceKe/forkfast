@@ -230,6 +230,7 @@ export function createWhatsAppRoutes(): Hono<AdminEnv> {
     const result = await service.sendFirstContact(c.env, db, admin.id, String(body.leadId ?? ''), String(body.phone ?? ''), {
       ...(typeof body.place === 'string' ? { place: body.place.trim().slice(0, 180) } : {}),
       ...(typeof body.branch === 'string' ? { branch: body.branch.trim().slice(0, 160) } : {}),
+      ...(typeof body.message === 'string' ? { body: body.message } : {}),
     })
     await recordAudit(db, { action: 'whatsapp.first_contact', actor: { id: admin.id, email: admin.email }, entityType: 'whatsapp_message', entityId: result.messageId, request: c.req.raw, metadata: { variant: result.variant } })
     return jsonOk(result, { status: 201 })

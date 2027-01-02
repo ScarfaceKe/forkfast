@@ -742,7 +742,7 @@ export async function processFollowup(env: Env, db: D1Database, followupId: stri
   return { sent: true, messageId: message.id }
 }
 
-export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string, options: { place?: string | null; branch?: string | null } = {}): Promise<{ messageId: string; followups: string[]; variant: number }> {
+export async function sendFirstContact(env: Env, db: D1Database, adminId: string, leadId: string, phone: string, options: { place?: string | null; branch?: string | null; body?: string | null } = {}): Promise<{ messageId: string; followups: string[]; variant: number }> {
   const lead = await getLead(db, leadId)
   if (!lead) throw new ApiError(404, 'not_found', 'That lead does not exist.')
   const permission = await whatsappPermission(db, leadId)
@@ -768,8 +768,24 @@ export async function sendFirstContact(env: Env, db: D1Database, adminId: string
     `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. It costs KSh 5,000 to set up and KSh 5,000 a month after that. Take a look and let me know what you think.`,
     `Hi ${lead.businessName}, this is My Restaurant. ${intro}: ${previewUrl}. It is KSh 5,000 to set up and KSh 5,000 a month. KSh 10,000 starts it (setup plus the first month). Does it look like what you need?`,
   ]
-  const variantIndex = (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
-  const body = variants[variantIndex]
+  // An admin can write a text for this shop. It must still follow the first
+  // message rules: a website with an example menu, M-Pesa ordering, the price
+  // and the right website line. The words demo and preview are never used.
+  const customBody = (options.body ?? '').trim()
+  if (customBody) {
+    if (customBody.length > WHATSAPP_BODY_MAX) throw new ApiError(422, 'validation_failed', `Keep the message under ${WHATSAPP_BODY_MAX} characters.`)
+    if (/\b(demo|preview)\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'Do not use the words demo or preview in the first message.')
+    if (!/\bwebsite\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say website.')
+    if (!/\bexample menu\b/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say example menu.')
+    if (!/m-?pesa/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must say that online ordering takes M-Pesa.')
+    if (!/k\s?sh\s*5,?000/i.test(customBody) || !/k\s?sh\s*10,?000/i.test(customBody)) throw new ApiError(422, 'validation_failed', 'The first message must include the KSh 5,000 setup, KSh 5,000 monthly and KSh 10,000 to start.')
+    if (!previewUrl || !customBody.includes(previewUrl)) throw new ApiError(422, 'validation_failed', 'The first message must include the website link for this shop.')
+    const saysNoSite = /no website|not have a website|does not have a website|without a website/i.test(customBody)
+    if (noSite && !saysNoSite) throw new ApiError(422, 'validation_failed', 'This business has no website, so the first message must say it does not have a website yet.')
+    if (!noSite && saysNoSite) throw new ApiError(422, 'validation_failed', 'This business already has a website, so the first message must not say it has none.')
+  }
+  const variantIndex = customBody ? -1 : (lead.id ?? '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % variants.length
+  const body = customBody || variants[variantIndex]
   // One intro per shop phone. Never send a second first-contact to a shop that
   // already has an outgoing message in its chat.
   const contacts = await repo.contactsForLead(db, leadId)
